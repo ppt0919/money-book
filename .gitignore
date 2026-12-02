@@ -1,0 +1,26 @@
+# ---- 系统 / 编辑器 ----
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# ---- 安卓构建产物 ----
+02-android/.gradle/
+02-android/build/
+02-android/app/build/
+02-android/local.properties
+02-android/captures/
+*.iml
+
+# ---- 签名文件（含密钥，绝不入库）----
+02-android/keystore/
+*.keystore
+*.jks
+
+# ---- 依赖 ----
+node_modules/
+03-backend-gateway/node_modules/
+
+# ---- 临时 ----
+*.log
