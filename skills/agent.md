@@ -125,11 +125,14 @@ export ANDROID_HOME=/tmp/android-build/sdk
   version: 1,
   currentLedger: "<ledgerId>",
   ledgers: [{ id, name, createdAt }],
-  transactions: [{ id, ledgerId, type:'expense'|'income', categoryId, amount, note, date:'YYYY-MM-DD', createdAt }],
+  transactions: [{ id, ledgerId, type:'expense'|'income', categoryId, amount, note, date:'YYYY-MM-DD', accountId?, extId?, createdAt }], // extId=微信交易单号，用于账单导入去重
   budgets: [{ id, ledgerId, categoryId, amount }],
   recurring: [{ id, ledgerId, name, amount, type, categoryId, freq, nextDate, ... }],
   allowancePeriods: [{ id, ledgerId, amount, startDate, endDate, categoryBudgets:[{categoryId,amount}], createdAt }],
-  savingsGoals: [{ id, ledgerId, name, target, saved, createdAt }]
+  savingsGoals: [{ id, ledgerId, name, target, saved, history:[{ id, type:'add'|'take', amount, date, note, createdAt }], createdAt }],
+  assets: [{ id, ledgerId, name, price, date:'YYYY-MM-DD', note, createdAt }], // 好物账（日均成本）
+  accounts: [{ id, ledgerId, name, type:'cash'|'bank'|'wechat'|'alipay'|'credit'|'other', init, note, createdAt }], // 多账户（余额：init+收入−支出+转入−转出）
+  transfers: [{ id, ledgerId, fromId, toId, amount, date:'YYYY-MM-DD', note, createdAt }] // 账户间转账（不计入收支统计）
 }
 ```
 其它 localStorage key：
@@ -141,6 +144,15 @@ export ANDROID_HOME=/tmp/android-build/sdk
 
 **改数据模型务必**：①`defaultDB()` 加字段 ②`load()` 里做旧数据兼容补齐 `if(!Array.isArray(d.x)) d.x=[]`。
 
+**⚠️ 备份向后兼容（硬性要求，用户明确要求"以后的修改需要兼容之前的 json 文件"）**：
+新增任何数组型集合 `x` 时，必须同步改这 6 处，否则老备份导入会丢数据或报错——
+① `defaultDB()` 加 `x: []`；② `load()` 兼容补齐 `if(!Array.isArray(d.x)) d.x=[]`；
+③ `normalizeImported()` 的兜底数组清单里加 `'x'`（保证**旧备份文件没有该字段也能导入**，缺省补 `[]`）；
+④ `currentLedgerSlice()` 加 `x: keep(db.x)`；⑤ `mergeDB()` 的数组循环清单加 `'x'`；
+⑥ `replaceCurrentLedger()` 与 `clearCurrentLedger()` 都按 `ledgerId` 过滤 `x`。
+另：`dbSummary()` 加上计数（导入预览会显示）。
+原则：**只做字段级增量，绝不改动/重命名/删除已有字段**；旧 JSON（裸 db / 信封 / 更早单账本）都必须能被 `normalizeImported()` 无损读入。
+
 ---
 
 ## 6. 关键机制速查
@@ -150,9 +162,13 @@ export ANDROID_HOME=/tmp/android-build/sdk
 - **弹层**：**JS 层零原生 `alert/confirm/prompt`**，全走 `openModal/confirmModal/promptModal/amountNoteModal`（安卓 WebView 原生弹框会显示"网页为…的网页显示"，已彻底消除——原生侧也让 WebChromeClient 静默）。
 - **记账键盘**：`evalExpr()` 白名单正则 `^[0-9+\-*/.() ]+$` 防注入。
 - **AI 记账** `aiHandleMessage()`：`navigator.onLine!==false` 且有 Key 才联网 `callDeepSeek()`；否则/失败 → `aiLocalParse()` 本地关键词兜底（**离线不发任何请求**）。分类非法→兜底 `other_e`/`other_i`，微信支付归 `wechat`。
-- **微信支付自动记账**（仅安卓）：`WeChatPayListenerService` 监听系统通知（包名 com.tencent.mm + 标题含"微信支付"），写 `pending_pay.json`；`MainActivity.flushPendingPay()` 注入 WebView 调 `receiveWeChatPay(json)`。
+- **微信支付自动记账**（仅安卓）：`WeChatPayListenerService` 监听系统通知（包名 com.tencent.mm + 标题含"微信支付"），写 `pending_pay.json`；`MainActivity.flushPendingPay()` 注入 WebView 调 `receiveWeChatPay(json)`，记账时 `accountId=resolveWxAccountId()`（绑定账户，存 `moneybook.wxpay.acc` 按账本 map；默认自动匹配 `type==='wechat'` 账户，无则当前账本首个账户）。
 - **周期提醒**：安卓 `RecurringReminder`（AlarmManager 每天 09:00 + 开机重排）；浏览器 `checkRecurringWebNotify()` 用 Notification/SW。
-- **备份**：`buildBackup()` 生成版本化 JSON **信封**（`format:'moneybook-backup'`, `schemaVersion:2`, 单账本 scope）；`normalizeImported()` 兼容信封/裸db/更早单账本；合并走 `mergeDB()`（id 去重 + ledgerId 重映射），覆盖走 `replaceCurrentLedger()`。
+- **多账户**：`db.accounts` 按账本隔离；`accountBalance(id)=init+收入−支出+转入−转出`（当前账本过滤），`totalAssets()` 合计；交易可选 `accountId`；转账存 `db.transfers`（不计入收支统计）。首页 `renderHomeAccountsCard()`，设置 `settingsAccountsPage()`。
+- **底部标签页**（`render()` 按 `activeTab`）：`home / stats / accounts / plan`；`plan` = 生活费周期页（`renderPlan()` 仅渲染生活费，结构同账户页 acct-page：滚动区 + 底部按钮 + 居中空态；周期账单已移到设置 `settingsRecurringPage()`）；`renderAccounts()` 为主标签「账户」页（`refreshAccountsUI()`：在账户页就 `render()`，否则回设置子页）。旧 `allowance/budget/recurring` 仍可单独渲染。
+- **账户对账** `reconcileAccount(id)`：读 `cur=accountBalance(id)`，弹出输入真实余额 → `delta=round((target-cur)*100)/100; a.init=round((init+delta)*100)/100; a.reconciledAt=Date.now()` → save/render/回设置。只调 `init`，不产生流水。
+- **微信账单导入核对** `parseWxBillCsv(text)` + `handleWxBillText(text,fname)`：解析微信「用于个人对账」CSV（表头含 交易时间/收·支/金额/交易单号 等；跳过非收支、已全额退款、金额≤0），按 `t.extId` 交易单号去重（无 extId 按 type+date+amount 近似去重），confirmModal 预览后逐笔 push `{type, categoryId:支出?'wechat':'other_i', amount, note:sanitizeWxNote(prod||opp||'微信'), date, accountId:resolveWxAccountId()||null, extId}`。入口在设置「微信支付自动记账」子页 `#wxBillBtn`/`#wxBillFile`。
+- **备份**：`buildBackup()` 生成版本化 JSON **信封**（`format:'moneybook-backup'`, `schemaVersion:2`, 单账本 scope）；`normalizeImported()` 兼容信封/裸db/更早单账本（缺字段一律补空数组，**保证读旧 json 不丢数据**）；合并走 `mergeDB()`（id 去重 + ledgerId 重映射 + 账户 id 重映射 accountId/fromId/toId），覆盖走 `replaceCurrentLedger()`。集合含 transactions/budgets/recurring/allowancePeriods/savingsGoals/**assets**/**accounts**/**transfers**。
 - **安卓 JS 桥** `NativeBridge`（`typeof NativeBridge !== 'undefined'` 判断是否原生）：`isWxPayGranted/openWxPaySettings/platform/syncRecurring/get|setRecurringNotifyEnabled/saveBase64File/readBackupText/pickBackupFile`。
 
 ---

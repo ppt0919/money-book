@@ -113,7 +113,7 @@ public class MainActivity extends AppCompatActivity {
         try { com.kern.moneybook.RecurringReminder.checkAndNotify(this); } catch (Exception ignore) {}
     }
 
-    /** 读取 pending_pay.json，注入 WebView 的 localStorage，然后清空文件 */
+    /** 读取 pending_pay.json，注入 WebView 的 localStorage；确认网页已处理后清空文件（未就绪则保留重试） */
     private void flushPendingPay() {
         File f = new File(getFilesDir(), PENDING_FILE);
         if (!f.exists()) return;
@@ -135,10 +135,18 @@ public class MainActivity extends AppCompatActivity {
         String quoted;
         try { quoted = org.json.JSONObject.quote(payload); }
         catch (Exception e) { quoted = "\"[]\""; }
-        String js = "try{ if(window.receiveWeChatPay){ window.receiveWeChatPay(" + quoted + "); } }catch(e){}";
+        // 返回值约定：1=网页已处理（无论新增几笔，含全部判重）；0=网页未就绪（receiveWeChatPay 还不存在）；-1=执行异常。
+        // 只有明确“已处理”才删除待处理文件，否则保留，等页面加载完成 / 下次回到前台再注入，避免冷启动竞态丢单。
+        String js = "(function(){try{"
+                + "if(typeof window.receiveWeChatPay==='function'){window.receiveWeChatPay(" + quoted + ");return 1;}"
+                + "return 0;}catch(e){return -1;}})()";
         webView.evaluateJavascript(js, value -> {
-            // 注入后删除文件，避免重复
-            try { f.delete(); } catch (Exception ignore) {}
+            String v = value == null ? "" : value.trim();
+            if ("1".equals(v)) {
+                // 网页已处理（含全部按规则判重的情况），删除待处理文件，避免重复注入
+                try { f.delete(); } catch (Exception ignore) {}
+            }
+            // v 为 0 / -1 / null（页面 JS 尚未加载）时保留文件，交给 onPageFinished 或下次 onResume 重试
         });
     }
 

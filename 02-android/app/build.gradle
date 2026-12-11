@@ -11,8 +11,8 @@ android {
         minSdk 23
         targetSdk 34
         // ── 每次发新版：把 versionCode +1，versionName 改给人看的版本 ──
-        versionCode 5
-        versionName "0.01"
+        versionCode 6
+        versionName "0.02"
     }
 
     signingConfigs {

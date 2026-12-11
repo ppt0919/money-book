@@ -1,4 +1,4 @@
-const CACHE = 'moneybook-v24';
+const CACHE = 'moneybook-v55';
 const ASSETS = [
   './',
   './index.html',

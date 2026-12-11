@@ -80,7 +80,31 @@ public class WeChatPayListenerService extends NotificationListenerService {
         String big = bigCs == null ? "" : bigCs.toString();
         String sub = subCs == null ? "" : subCs.toString();
 
-        String all = title + " " + sub + " " + text + " " + big;
+        // 折叠/多条通知、会话式通知：很多机型把金额藏在 EXTRA_TEXT_LINES 或 MessagingStyle 里，
+        // 单读 EXTRA_TEXT/BIG_TEXT 会漏，这里一并收集（EXTRA_TEXT_LINES / MessagingStyle 需 API 24+）。
+        StringBuilder linesSb = new StringBuilder();
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            CharSequence[] lines = ext.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+            if (lines != null) {
+                for (CharSequence cs : lines) {
+                    if (cs != null) linesSb.append(' ').append(cs.toString());
+                }
+            }
+            try {
+                android.os.Parcelable[] msgs = ext.getParcelableArray(Notification.EXTRA_MESSAGES);
+                if (msgs != null) {
+                    for (android.os.Parcelable p : msgs) {
+                        if (p instanceof Bundle) {
+                            CharSequence t = ((Bundle) p).getCharSequence("text");
+                            if (t != null) linesSb.append(' ').append(t.toString());
+                        }
+                    }
+                }
+            } catch (Throwable ignore) {}
+        }
+        String extraLines = linesSb.toString();
+
+        String all = title + " " + sub + " " + text + " " + big + " " + extraLines;
         Log.d(TAG, "wechat notif: " + all);
 
         // 必须看起来像微信支付的扣款通知
@@ -93,10 +117,9 @@ public class WeChatPayListenerService extends NotificationListenerService {
         Double amount = extractAmount(all);
         if (amount == null || amount <= 0) return;
 
-        // 商户/备注：优先 big text / text 去掉金额
-        String note = (big.isEmpty() ? text : big);
-        note = note.replaceAll("\\d+(?:\\.\\d{1,2})?\\s*元?", "").replaceAll("[¥￥]", "")
-                .replace("微信支付", "").replaceAll("\\s+", " ").trim();
+        // 商户/备注：优先 big text，其次 text，再其次折叠通知的行文本；清洗掉金额与“N条新消息”等噪声
+        String note = cleanNote(!big.isEmpty() ? big : (!text.isEmpty() ? text : extraLines));
+        if (note.isEmpty()) note = cleanNote(title);
         if (note.isEmpty()) note = "微信支付";
         if (note.length() > 30) note = note.substring(0, 30);
 
@@ -114,6 +137,27 @@ public class WeChatPayListenerService extends NotificationListenerService {
             }
         }
         return null;
+    }
+
+    /**
+     * 清洗通知文本作为备注：去掉金额、支付动词，以及“3条新消息 / 3条 / 条 / 微信”等折叠通知噪声，
+     * 避免把“条”这种字样当成商户备注（历史 bug）。清洗后若为空由调用方回退“微信支付”。
+     */
+    private String cleanNote(String s) {
+        if (s == null) return "";
+        String t = s;
+        t = t.replaceAll("[¥￥]", " ");
+        // 金额（含“元”）；先删数字避免“3条”被拆成“条”
+        t = t.replaceAll("\\d+(?:\\.\\d{1,2})?\\s*元?", " ");
+        // 折叠/分组通知噪声（长的优先，最后再兜底单字“条”）
+        t = t.replaceAll("[0-9]+\\s*条(?:新消息|消息|通知)?", " ");
+        t = t.replaceAll("条新消息|条消息|新消息|查看全部|查看更多|点击查看|详情|通知|微信支付|微信|条", " ");
+        // 支付类动词（尽量保留商户名）
+        t = t.replaceAll("支付成功|付款成功|已支付|支付|付款|扣款|消费|自动扣费|花呗|转账|成功", " ");
+        // 合并空白、去首尾标点
+        t = t.replaceAll("\\s+", " ").trim();
+        t = t.replaceAll("^[·•\\-—:：,，.。\\s]+|[·•\\-—:：,，.。\\s]+$", " ").trim();
+        return t;
     }
 
     /** 追加写入 pending_pay.json（数组），供 MainActivity 读取后注入 WebView */

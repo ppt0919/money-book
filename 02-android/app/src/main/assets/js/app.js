@@ -104,7 +104,10 @@ function defaultDB() {
     budgets: [],
     recurring: [],
     allowancePeriods: [],   // 生活费周期：{id, ledgerId, amount, startDate, endDate, categoryBudgets:[{categoryId,amount}], createdAt}
-    savingsGoals: []        // 攒钱目标：{id, ledgerId, name, target, saved, createdAt}
+    savingsGoals: [],       // 攒钱目标：{id, ledgerId, name, target, saved, createdAt}
+    assets: [],             // 好物账：{id, ledgerId, name, price, date:'YYYY-MM-DD', note, createdAt}
+    accounts: [],           // 账户：{id, ledgerId, name, type, init, note, createdAt} type=cash|bank|wechat|alipay|credit|other
+    transfers: []           // 账户间转账：{id, ledgerId, fromId, toId, amount, date, note, createdAt}
   };
 }
 
@@ -119,6 +122,17 @@ function load() {
         if (!Array.isArray(d.savingsGoals)) d.savingsGoals = [];
         if (!Array.isArray(d.recurring)) d.recurring = [];
         if (!Array.isArray(d.budgets)) d.budgets = [];
+        if (!Array.isArray(d.assets)) d.assets = [];
+        if (!Array.isArray(d.accounts)) d.accounts = [];
+        if (!Array.isArray(d.transfers)) d.transfers = [];
+        // 修复历史遗留：早期微信支付解析曾把“条”当成备注，这里把这类脏备注纠正为“微信支付”
+        if (Array.isArray(d.transactions)) {
+          let noteFixed = false;
+          for (const t of d.transactions) {
+            if (t && typeof t.note === 'string' && /^\s*条\s*$/.test(t.note)) { t.note = '微信支付'; noteFixed = true; }
+          }
+          if (noteFixed) { try { localStorage.setItem(DB_KEY, JSON.stringify(d)); } catch (e) {} }
+        }
         return d;
       }
     }
@@ -152,6 +166,7 @@ function save() {
 const BACKUP_APP = 'money-book';
 const BACKUP_FORMAT = 'moneybook-backup';
 const SCHEMA_VERSION = 2;
+const APP_VERSION = '0.02';   // 与 android build.gradle 的 versionName 保持一致
 
 /* 收集"设置类"数据（方便随备份一起迁移；恢复时可选择是否覆盖） */
 function collectSettings() {
@@ -176,7 +191,10 @@ function currentLedgerSlice() {
     budgets: keep(db.budgets),
     recurring: keep(db.recurring),
     allowancePeriods: keep(db.allowancePeriods),
-    savingsGoals: keep(db.savingsGoals)
+    savingsGoals: keep(db.savingsGoals),
+    assets: keep(db.assets),
+    accounts: keep(db.accounts),
+    transfers: keep(db.transfers)
   };
 }
 
@@ -193,7 +211,7 @@ function buildBackup() {
   return {
     app: BACKUP_APP,
     format: BACKUP_FORMAT,
-    appVersion: '0.01',
+    appVersion: APP_VERSION,
     schemaVersion: SCHEMA_VERSION,
     scope: 'ledger',               // 标记：单账本备份
     ledgerName: slice.ledgers[0] ? slice.ledgers[0].name : '账本',
@@ -255,8 +273,12 @@ function normalizeImported(raw) {
   }
   if (!d.currentLedger) d.currentLedger = d.ledgers[0].id;
   // 兜底字段
-  ['allowancePeriods', 'savingsGoals', 'recurring', 'budgets'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
+  ['allowancePeriods', 'savingsGoals', 'recurring', 'budgets', 'assets', 'accounts', 'transfers'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
   if (!Array.isArray(d.transactions)) d.transactions = [];
+  // 修复历史遗留备注：把早期微信支付解析成“条”的脏备注纠正为“微信支付”
+  d.transactions.forEach(t => {
+    if (t && typeof t.note === 'string' && /^\s*条\s*$/.test(t.note)) t.note = '微信支付';
+  });
   return d;
 }
 
@@ -268,6 +290,9 @@ function dbSummary(d) {
     allowancePeriods: (d.allowancePeriods || []).length,
     savingsGoals: (d.savingsGoals || []).length,
     recurring: (d.recurring || []).length,
+    assets: (d.assets || []).length,
+    accounts: (d.accounts || []).length,
+    transfers: (d.transfers || []).length,
   };
 }
 
@@ -286,14 +311,37 @@ function mergeDB(incoming) {
     res.added.ledgers++;
   });
   const remap = (x) => x && x.ledgerId && lidMap[x.ledgerId] ? { ...x, ledgerId: lidMap[x.ledgerId] } : x;
+  // 账户先并入（id 冲突则重分配），建立 旧账户id→新账户id 映射，供交易/转账引用重映射
+  const existAcct = new Set((db.accounts || []).map(a => a.id));
+  const acctMap = {};
+  (incoming.accounts || []).forEach(a => {
+    let nid = a.id;
+    if (existAcct.has(nid)) nid = uid() + '_a';
+    acctMap[a.id] = nid;
+    db.accounts.push({ ...remap(a), id: nid });
+    existAcct.add(nid);
+    res.added.others++;
+  });
   const existTx = new Set(db.transactions.map(t => t.id));
   (incoming.transactions || []).forEach(t => {
     if (existTx.has(t.id)) return;
-    db.transactions.push(remap(t));
+    let r = remap(t);
+    if (r && r.accountId && acctMap[r.accountId]) r = { ...r, accountId: acctMap[r.accountId] };
+    db.transactions.push(r);
     existTx.add(t.id);
     res.added.transactions++;
   });
-  ['allowancePeriods', 'savingsGoals', 'recurring', 'budgets'].forEach(k => {
+  const existTr = new Set((db.transfers || []).map(x => x.id));
+  (incoming.transfers || []).forEach(tr => {
+    if (existTr.has(tr.id)) return;
+    let r = remap(tr);
+    if (r.fromId && acctMap[r.fromId]) r = { ...r, fromId: acctMap[r.fromId] };
+    if (r.toId && acctMap[r.toId]) r = { ...r, toId: acctMap[r.toId] };
+    db.transfers.push(r);
+    existTr.add(tr.id);
+    res.added.others++;
+  });
+  ['allowancePeriods', 'savingsGoals', 'recurring', 'budgets', 'assets'].forEach(k => {
     const exist = new Set((db[k] || []).map(x => x.id));
     (incoming[k] || []).forEach(x => {
       if (exist.has(x.id)) return;
@@ -309,22 +357,33 @@ function mergeDB(incoming) {
 function replaceCurrentLedger(incoming) {
   const lid = db.currentLedger;
   const inLedger = (incoming.ledgers || [])[0];
-  // 1) 移除当前账本的旧数据
+  // 1) 移除当前账本的旧数据（含账户与转账）
   db.transactions = (db.transactions || []).filter(t => t.ledgerId !== lid);
   db.budgets = (db.budgets || []).filter(b => b.ledgerId !== lid);
   db.recurring = (db.recurring || []).filter(r => r.ledgerId !== lid);
   db.allowancePeriods = (db.allowancePeriods || []).filter(p => p.ledgerId !== lid);
   db.savingsGoals = (db.savingsGoals || []).filter(g => g.ledgerId !== lid);
+  db.assets = (db.assets || []).filter(a => a.ledgerId !== lid);
+  db.accounts = (db.accounts || []).filter(a => a.ledgerId !== lid);
+  db.transfers = (db.transfers || []).filter(x => x.ledgerId !== lid);
   // 2) 若导入的账本名不同，更新当前账本名
   const cur = db.ledgers.find(l => l.id === lid);
   if (cur && inLedger && inLedger.name) cur.name = inLedger.name;
-  // 3) 把导入数据挂到当前账本 id 上
+  // 3) 把导入数据挂到当前账本 id 上（账户 id 重分配，交易/转账引用同步重映射）
   const remap = (x) => ({ ...x, ledgerId: lid });
-  (incoming.transactions || []).forEach(t => db.transactions.push(remap(t)));
+  const acctMap = {};
+  (incoming.accounts || []).forEach(a => { const nid = uid(); acctMap[a.id] = nid; db.accounts.push({ ...a, id: nid, ledgerId: lid }); });
+  (incoming.transactions || []).forEach(t => {
+    db.transactions.push({ ...t, ledgerId: lid, accountId: (t.accountId && acctMap[t.accountId]) ? acctMap[t.accountId] : null });
+  });
+  (incoming.transfers || []).forEach(tr => {
+    db.transfers.push({ ...tr, ledgerId: lid, fromId: acctMap[tr.fromId] || null, toId: acctMap[tr.toId] || null });
+  });
   (incoming.budgets || []).forEach(b => db.budgets.push(remap(b)));
   (incoming.recurring || []).forEach(r => db.recurring.push(remap(r)));
   (incoming.allowancePeriods || []).forEach(p => db.allowancePeriods.push(remap(p)));
   (incoming.savingsGoals || []).forEach(g => db.savingsGoals.push(remap(g)));
+  (incoming.assets || []).forEach(a => db.assets.push(remap(a)));
 }
 
 /* 清空「当前账本」的所有数据（其他账本保留） */
@@ -335,6 +394,9 @@ function clearCurrentLedger() {
   db.recurring = (db.recurring || []).filter(r => r.ledgerId !== lid);
   db.allowancePeriods = (db.allowancePeriods || []).filter(p => p.ledgerId !== lid);
   db.savingsGoals = (db.savingsGoals || []).filter(g => g.ledgerId !== lid);
+  db.assets = (db.assets || []).filter(a => a.ledgerId !== lid);
+  db.accounts = (db.accounts || []).filter(a => a.ledgerId !== lid);
+  db.transfers = (db.transfers || []).filter(x => x.ledgerId !== lid);
 }
 
 /* 把周期账单同步给安卓原生，用于「到期本地通知」（网页环境无原生则跳过） */
@@ -426,11 +488,31 @@ function checkRecurringWebNotify(opts) {
  * 参数：JSON 字符串，[ {type,categoryId,amount,note,date}, ... ]
  * 返回：实际新增的笔数（供原生侧确认）。
  */
+const WXPAY_ACC_KEY = 'moneybook.wxpay.acc'; // { ledgerId: accountId } 微信支付自动记账入账账户绑定
+function _wxAccMap() { try { return JSON.parse(localStorage.getItem(WXPAY_ACC_KEY) || '{}'); } catch (e) { return {}; } }
+function getWxBindAccount(lid) {
+  const accts = ledgerAccounts();
+  const map = _wxAccMap();
+  const id = map[lid || db.currentLedger];
+  if (id && accts.some(a => a.id === id)) return id;
+  const w = accts.find(a => a.type === 'wechat');
+  if (w) return w.id;
+  return accts.length ? accts[0].id : null;
+}
+function setWxBindAccount(id) {
+  const map = _wxAccMap();
+  const lid = db.currentLedger;
+  if (id) map[lid] = id; else delete map[lid];
+  try { localStorage.setItem(WXPAY_ACC_KEY, JSON.stringify(map)); } catch (e) {}
+}
+function resolveWxAccountId() { return getWxBindAccount(db.currentLedger); }
+
 function receiveWeChatPay(jsonStr) {
   let list;
   try { list = JSON.parse(jsonStr); } catch (e) { return 0; }
   if (!Array.isArray(list) || !list.length) return 0;
   const cats = CATEGORIES.expense.map(c => c.id);
+  const bindAccountId = resolveWxAccountId();
   let added = 0;
   for (const raw of list) {
     const amt = Math.abs(Number(raw.amount) || 0);
@@ -452,8 +534,9 @@ function receiveWeChatPay(jsonStr) {
       type: 'expense',
       categoryId: catId,
       amount: Math.round(amt * 100) / 100,
-      note: (raw.note || '微信支付').toString().slice(0, 30),
+      note: sanitizeWxNote(raw.note),
       date: /^\d{4}-\d{2}-\d{2}$/.test(raw.date || '') ? raw.date : todayStr(),
+      accountId: bindAccountId,
       createdAt: Date.now()
     });
     added++;
@@ -467,6 +550,20 @@ function receiveWeChatPay(jsonStr) {
 }
 // 暴露给原生（addJavascriptInterface 之外，evaluateJavascript 可直接调用 window 上的函数）
 window.receiveWeChatPay = receiveWeChatPay;
+
+/* 清洗微信支付备注：去掉金额、支付动词与“N条新消息/条/微信”等噪声，避免出现“条”这种脏备注 */
+function sanitizeWxNote(n) {
+  let s = (n == null ? '' : String(n));
+  s = s.replace(/[¥￥]/g, ' ')
+       .replace(/\d+(?:\.\d{1,2})?\s*元?/g, ' ')
+       .replace(/\d+\s*条(?:新消息|消息|通知)?/g, ' ')
+       .replace(/条新消息|条消息|新消息|查看全部|查看更多|点击查看|详情|通知|微信支付|微信|条/g, ' ')
+       .replace(/支付成功|付款成功|已支付|支付|付款|扣款|消费|自动扣费|花呗|转账|成功/g, ' ')
+       .replace(/\s+/g, ' ').trim()
+       .replace(/^[·•\-—:：,，.。\s]+|[·•\-—:：,，.。\s]+$/g, ' ').trim();
+  if (!s) s = '微信支付';
+  return s.slice(0, 30);
+}
 
 function currentLedger() {
   return db.ledgers.find(l => l.id === db.currentLedger) || db.ledgers[0];
@@ -511,6 +608,9 @@ function switchTab(tab) {
   activeTab = tab;
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('ledgerName').textContent = currentLedger().name;
+  if (tab === 'plan' && ensureAllowancePeriod()) {
+    setTimeout(() => { try { openAllowanceForm(allowanceViewPeriod().id); toast('已自动创建本期生活费，填入金额即可'); } catch (e) {} }, 60);
+  }
   render();
 }
 
@@ -522,6 +622,9 @@ function render() {
   }
   if (activeTab === 'home') view.innerHTML = renderHome();
   else if (activeTab === 'stats') view.innerHTML = renderStats();
+  else if (activeTab === 'accounts') view.innerHTML = renderAccounts();
+  else if (activeTab === 'me') view.innerHTML = renderMe();
+  else if (activeTab === 'plan') view.innerHTML = renderPlan();
   else if (activeTab === 'allowance') view.innerHTML = renderAllowance();
   else if (activeTab === 'budget') view.innerHTML = renderBudget();
   else if (activeTab === 'recurring') view.innerHTML = renderRecurring();
@@ -570,6 +673,7 @@ function renderHome() {
 
   return `
     ${renderHomeAllowanceCard()}
+    ${renderHomeAccountsCard()}
     <div class="section-head">
       <span class="section-title">明细</span>
       <span class="section-sub">${m.replace('-', '年')}月</span>
@@ -619,8 +723,40 @@ function renderHomeAllowanceCard() {
 /* ---------- 统计 ---------- */
 let statMode = 'expense';
 let statRange = 'month';
+let allowanceViewId = null; // 生活费：当前查看的周期 id
+
+// 首页：账户余额概览（无账户则不显示）
+function renderHomeAccountsCard() {
+  const accts = ledgerAccounts();
+  if (!accts.length) return '';
+  const total = totalAssets();
+  const rows = accts.map(a => {
+    const bal = accountBalance(a.id);
+    return `<div class="acct-mini-row">
+        <span class="acct-dot" style="background:${accountTypeColor(a.type)}"></span>
+        <span class="acct-mini-name">${escapeHtml(a.name)}</span>
+        <span class="acct-mini-bal ${bal < 0 ? 'neg' : ''}">¥${fmtMoney(bal)}</span>
+      </div>`;
+  }).join('');
+  return `<div class="card acct-home">
+      <div class="acct-home-head"><span class="acct-home-title">账户</span><span class="acct-home-total">合计 ¥${fmtMoney(total)}</span></div>
+      ${rows}
+      <div class="acct-home-more" data-goto-accounts>管理账户 ›</div>
+    </div>`;
+}
+
+// 统计页顶部分段：支出 / 收入 / 好物账
+function statsModeSeg() {
+  const m = statMode;
+  return `<div class="seg" id="statMode">
+      <button data-mode="expense" class="${m === 'expense' ? 'active' : ''}">支出分析</button>
+      <button data-mode="income" class="${m === 'income' ? 'active' : ''}">收入分析</button>
+      <button data-mode="asset" class="${m === 'asset' ? 'active' : ''}">好物账</button>
+    </div>`;
+}
 
 function renderStats() {
+  if (statMode === 'asset') return statsModeSeg() + renderAssets();
   const lid = db.currentLedger;
   const now = new Date();
   const curMonth = todayStr().slice(0, 7);
@@ -680,7 +816,7 @@ function renderStats() {
       const pct = maxAmt ? (r.amt / maxAmt * 100) : 0;
       return `
         <div class="bar-row">
-          <div class="bar-label">${catDot(r.cat)} ${r.cat.name}</div>
+          <div class="bar-label">${catDot(r.cat)} <span>${r.cat.name}</span></div>
           <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${r.cat.color}"></div></div>
           <div class="bar-val">${fmtMoney(r.amt)}</div>
         </div>`;
@@ -689,10 +825,7 @@ function renderStats() {
 
   const typeLabel = statMode === 'expense' ? '支出' : '收入';
   return `
-    <div class="seg" id="statMode">
-      <button data-mode="expense" class="${statMode === 'expense' ? 'active' : ''}">支出分析</button>
-      <button data-mode="income" class="${statMode === 'income' ? 'active' : ''}">收入分析</button>
-    </div>
+    ${statsModeSeg()}
     <div class="seg" id="statRange">
       <button data-range="period" class="${statRange === 'period' ? 'active' : ''}">本周期</button>
       <button data-range="month" class="${statRange === 'month' ? 'active' : ''}">本月</button>
@@ -702,10 +835,183 @@ function renderStats() {
       <div class="stat-card"><div class="lbl">总${typeLabel}${rangeLabel ? ' · ' + rangeLabel : ''}</div><div class="val" style="color:${statMode === 'expense' ? 'var(--red)' : 'var(--green)'}">¥${fmtMoney(total)}</div></div>
       <div class="stat-card"><div class="lbl">日均${typeLabel}</div><div class="val">¥${fmtMoney(avg)}</div></div>
     </div>
-    <div class="section-head"><span class="section-title">按分类</span></div>
+    <div class="section-head"><span class="section-title">分类明细</span></div>
     <div class="card">${barsHtml}</div>
   `;
 }
+
+/* ===================== 好物账（日均成本） =====================
+ * 场景：买电脑/手机/相机等好物，想知道「从买到今天，平均每天花了多少钱」，
+ * 用来越用越"回本"的直观参考——用得越久，日均成本越低。
+ * 数据：db.assets = [{id, ledgerId, name, price, date:'YYYY-MM-DD', note, createdAt}]
+ */
+// 一件好物从购入到「今天」的使用情况：日均/月均/年均成本、已用天数（含购入当天）
+function assetStats(a) {
+  const price = Number(a.price) || 0;
+  const startStr = a.date || todayStr();
+  const start = new Date(startStr + 'T00:00:00');
+  const today = new Date(todayStr() + 'T00:00:00');
+  const isFuture = today < start;
+  let days = Math.round((today - start) / 864e5) + 1; // 含购入当天
+  if (!isFinite(days) || days < 1) days = 1;
+  const daily = price / days;
+  const monthly = daily * 30.44;   // 按平均月长(365/12≈30.44)折算
+  const yearly = daily * 365;
+  return { price, days, daily, monthly, yearly, isFuture, startStr };
+}
+
+function renderAssets() {
+  const lid = db.currentLedger;
+  const list = (db.assets || []).filter(a => a.ledgerId === lid)
+    .slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  if (list.length === 0) {
+    return `<div class="empty" style="padding:40px 20px">
+        <div class="big">—</div>
+        <p>还没有记录好物</p>
+        <p style="font-size:13px;color:var(--muted);line-height:1.7">把买的好物（电脑、手机、相机…）记下来，<br>就能看到它从买入到现在平均每天花了你多少钱</p>
+      </div>
+      <button class="btn btn-primary btn-block" id="addAssetBtn">+ 添加好物</button>`;
+  }
+
+  // 合计：购入总价、每天成本之和
+  let totalPrice = 0, totalDaily = 0;
+  list.forEach(a => { const s = assetStats(a); totalPrice += s.price; totalDaily += s.daily; });
+
+  const cardsHtml = list.map(a => {
+    const s = assetStats(a);
+    return `<div class="asset-card">
+        <div class="asset-top">
+          <div class="asset-name">${escapeHtml(a.name || '未命名')}</div>
+          <div class="asset-daily"><small>¥</small>${fmtMoney(s.daily)}<span class="asset-per">/天</span></div>
+        </div>
+        <div class="asset-sub">购入 ¥${fmtMoney(s.price)} · ${escapeHtml(s.startStr)}${a.note ? ' · ' + escapeHtml(a.note) : ''}</div>
+        <div class="asset-metrics">
+          <div class="asset-metric"><div class="am-v">${s.days}<span class="am-u">天</span></div><div class="am-l">已使用</div></div>
+          <div class="asset-metric"><div class="am-v">¥${fmtMoney(s.monthly)}</div><div class="am-l">月均成本</div></div>
+          <div class="asset-metric"><div class="am-v">¥${fmtMoney(s.yearly)}</div><div class="am-l">年均成本</div></div>
+        </div>
+        <div class="asset-hint">已用 ${s.days} 天，平均每天 ¥${fmtMoney(s.daily)}；用得越久，这个数越低。</div>
+        <div class="asset-btns">
+          <button class="btn-mini" data-asset-edit="${a.id}">编辑</button>
+          <button class="btn-mini danger" data-asset-del="${a.id}">删除</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="asset-summary">
+      <div class="asset-sum-label">好物账 · 每天成本合计</div>
+      <div class="asset-sum-val"><small>¥</small>${fmtMoney(totalDaily)}</div>
+      <div class="asset-sum-sub">共 ${list.length} 件 · 购入总额 ¥${fmtMoney(totalPrice)}</div>
+    </div>
+    <div class="section-head"><span class="section-title">我的好物</span><span class="section-sub">按添加时间</span></div>
+    ${cardsHtml}
+    <button class="btn btn-primary btn-block mt8" id="addAssetBtn">+ 添加好物</button>`;
+}
+
+function openAssetForm(id) {
+  const old = id ? (db.assets || []).find(a => a.id === id) : null;
+  openModal(`
+    <div class="modal-head"><span class="modal-title">${old ? '编辑好物' : '添加好物'}</span><button class="modal-close" data-close>×</button></div>
+    <div class="form-group">
+      <label class="form-label">名称</label>
+      <input class="input" id="assetName" type="text" maxlength="30" placeholder="如 MacBook Pro、iPhone、相机" value="${old ? escapeHtml(old.name) : ''}" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">购入价格（元）</label>
+      <input class="input" id="assetPrice" type="text" inputmode="decimal" placeholder="如 8999" value="${old ? old.price : ''}" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">购入日期</label>
+      <input class="input" id="assetDate" type="date" value="${old ? old.date : todayStr()}" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">备注（可选）</label>
+      <input class="input" id="assetNote" type="text" maxlength="40" placeholder="如 工作用 / 型号" value="${old ? escapeHtml(old.note || '') : ''}" />
+    </div>
+    <div class="row">
+      <button class="btn btn-ghost" data-close>取消</button>
+      <button class="btn btn-primary" id="saveAsset">保存</button>
+    </div>
+    ${old ? `<button class="btn btn-danger btn-block mt8" id="delAssetInline">删除这件</button>` : ''}
+  `);
+  setTimeout(() => { try { const el = document.getElementById('assetName'); if (el && !old) el.focus(); } catch (e) {} }, 50);
+
+  document.getElementById('saveAsset').addEventListener('click', () => {
+    const name = (document.getElementById('assetName').value || '').trim();
+    const priceRaw = Number(document.getElementById('assetPrice').value);
+    const date = document.getElementById('assetDate').value || todayStr();
+    const note = (document.getElementById('assetNote').value || '').trim();
+    if (!name) { toast('请填写名称'); return; }
+    if (!priceRaw || priceRaw <= 0) { toast('请输入有效的购入价格'); return; }
+    if (date > todayStr()) { toast('购入日期不能晚于今天'); return; }
+    const price = Math.round(priceRaw * 100) / 100;
+    if (old) {
+      old.name = name; old.price = price; old.date = date; old.note = note;
+    } else {
+      (db.assets = db.assets || []).push({
+        id: uid(), ledgerId: db.currentLedger,
+        name, price, date, note, createdAt: Date.now()
+      });
+    }
+    save(); closeModal(); toast(old ? '已保存' : '已添加'); render();
+  });
+
+  if (old) {
+    document.getElementById('delAssetInline').addEventListener('click', () => {
+      confirmModal({
+        title: '删除好物', message: '确定删除「' + old.name + '」？', okText: '删除', danger: true,
+        onOk: () => deleteAsset(old.id)
+      });
+    });
+  }
+}
+
+function deleteAsset(id) {
+  db.assets = (db.assets || []).filter(a => a.id !== id);
+  save(); closeModal(); toast('已删除'); render();
+}
+
+/* ===================== 账户（多账户 / 转账） =====================
+ * db.accounts  = [{ id, ledgerId, name, type, init, note, createdAt }]
+ *   type: cash 现金 / bank 银行卡 / wechat 微信 / alipay 支付宝 / credit 信用卡 / other 其他
+ *   init: 期初余额（元）
+ * db.transfers = [{ id, ledgerId, fromId, toId, amount, date, note, createdAt }]
+ * 交易可带 accountId（可选，缺省=未指定账户）
+ * 账户余额 = 期初余额 + 收入 − 支出 + 转入 − 转出
+ */
+const ACCOUNT_TYPES = { cash: '现金', bank: '银行卡', wechat: '微信', alipay: '支付宝', credit: '信用卡', other: '其他' };
+const ACCOUNT_TYPE_COLOR = { cash: '#22c55e', bank: '#3b82f6', wechat: '#07c160', alipay: '#1677ff', credit: '#f59e0b', other: '#94a3b8' };
+
+function ledgerAccounts() {
+  const lid = db.currentLedger;
+  return (db.accounts || []).filter(a => a.ledgerId === lid);
+}
+function accountById(id) {
+  if (!id) return null;
+  return (db.accounts || []).find(a => a.id === id && a.ledgerId === db.currentLedger) || null;
+}
+function accountLabel(id) { const a = accountById(id); return a ? a.name : '未指定账户'; }
+function accountTypeLabel(t) { return ACCOUNT_TYPES[t] || '其他'; }
+function accountTypeColor(t) { return ACCOUNT_TYPE_COLOR[t] || '#94a3b8'; }
+function accountBalance(id) {
+  let bal = 0;
+  const a = accountById(id);
+  if (a) bal += Number(a.init) || 0;
+  const lid = db.currentLedger;
+  (db.transactions || []).forEach(t => {
+    if (t.ledgerId !== lid || t.accountId !== id) return;
+    bal += (t.type === 'income' ? (Number(t.amount) || 0) : -(Number(t.amount) || 0));
+  });
+  (db.transfers || []).forEach(tr => {
+    if (tr.ledgerId !== lid) return;
+    if (tr.toId === id) bal += Number(tr.amount) || 0;
+    if (tr.fromId === id) bal -= Number(tr.amount) || 0;
+  });
+  return bal;
+}
+function totalAssets() { return ledgerAccounts().reduce((s, a) => s + accountBalance(a.id), 0); }
 
 /* ---------- 预算 ---------- */
 /* ===================== 生活费周期 ===================== */
@@ -762,9 +1068,102 @@ function allowanceStats(period) {
 }
 
 /* ---------- 生活费页 ---------- */
-function renderAllowance() {
+
+function allowancePeriodList() {
   const lid = db.currentLedger;
-  const period = currentAllowance();
+  return (db.allowancePeriods || []).filter(p => p.ledgerId === lid)
+    .slice().sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
+}
+function allowanceViewPeriod() {
+  const list = allowancePeriodList();
+  if (!list.length) return null;
+  if (allowanceViewId) { const p = list.find(x => x.id === allowanceViewId); if (p) return p; }
+  return currentAllowance() || list[0];
+}
+function allowancePeriodTag(p) {
+  const today = todayStr();
+  if (p.startDate <= today && today <= p.endDate) return '进行中';
+  return p.endDate < today ? '已结束' : '未开始';
+}
+function renderAllowanceBar(period) {
+  const tag = allowancePeriodTag(period);
+  const range = `${period.startDate.slice(5).replace('-', '.')} ~ ${period.endDate.slice(5).replace('-', '.')}`;
+  return `<div class="allow-periodbar">
+    <button class="ap-arrow" id="allowPrev" aria-label="上一期">‹</button>
+    <button class="ap-current" id="allowPick" title="更改期"><span class="ap-range">${range}</span><span class="ap-tag" data-tag="${tag}">${tag}</span><span class="ap-caret">▾</span></button>
+    <button class="ap-arrow" id="allowNext" aria-label="下一期">›</button>
+  </div>`;
+}
+function allowShift(delta) {
+  const list = allowancePeriodList();
+  if (!list.length) return;
+  const cur = allowanceViewPeriod();
+  let i = list.findIndex(p => p.id === cur.id);
+  if (i < 0) i = 0;
+  i = (i + delta + list.length) % list.length;
+  allowanceViewId = list[i].id;
+  render();
+}
+function openAllowancePicker() {
+  const list = allowancePeriodList();
+  const cur = allowanceViewPeriod() || {};
+  const rows = list.map(p => {
+    const tag = allowancePeriodTag(p);
+    return `<div class="period-row${p.id === cur.id ? ' on' : ''}" data-pick-period="${p.id}">
+      <div class="period-info">
+        <div class="period-range">${p.startDate} ~ ${p.endDate}</div>
+        <div class="period-meta">¥${fmtMoney(p.amount)} · ${tag}</div>
+      </div>
+      <div class="period-ops">
+        <button class="btn-mini" data-pick-edit="${p.id}">编辑</button>
+        <button class="btn-mini danger" data-pick-del="${p.id}">删除</button>
+      </div>
+    </div>`;
+  }).join('');
+  openModal(`
+    <div class="modal-head"><span class="modal-title">更改生活费周期</span><button class="modal-close" data-close>×</button></div>
+    <div class="period-list">${rows || '<div class="empty" style="padding:16px"><p style="font-size:13px">还没有生活费周期</p></div>'}</div>
+    <button class="btn btn-primary btn-block mt8" id="pickNewPeriod">＋ 开一期新生活费</button>
+  `);
+  document.querySelectorAll('[data-pick-period]').forEach(el => el.addEventListener('click', e => {
+    if (e.target.closest('[data-pick-edit]') || e.target.closest('[data-pick-del]')) return;
+    allowanceViewId = el.dataset.pickPeriod; closeModal(); render();
+  }));
+  document.querySelectorAll('[data-pick-edit]').forEach(el => el.addEventListener('click', e => {
+    e.stopPropagation(); closeModal(); openAllowanceForm(el.dataset.pickEdit);
+  }));
+  document.querySelectorAll('[data-pick-del]').forEach(el => el.addEventListener('click', e => {
+    e.stopPropagation();
+    const id = el.dataset.pickDel;
+    confirmModal({
+      title: '删除这期生活费', message: '删除这期？已记录的交易不会删除。', okText: '删除', danger: true,
+      onOk: () => {
+        db.allowancePeriods = (db.allowancePeriods || []).filter(p => p.id !== id);
+        if (allowanceViewId === id) allowanceViewId = null;
+        save(); closeModal(); toast('已删除'); render();
+      }
+    });
+  }));
+  const pn = document.getElementById('pickNewPeriod');
+  if (pn) pn.addEventListener('click', () => { closeModal(); openAllowanceForm(); });
+}
+function ensureAllowancePeriod() {
+  const lid = db.currentLedger;
+  const has = (db.allowancePeriods || []).some(p => p.ledgerId === lid);
+  if (has) return false;
+  const start = todayStr();
+  const d = new Date(start + 'T00:00:00');
+  d.setMonth(d.getMonth() + 1);
+  const end = fmtLocalDate(d);
+  db.allowancePeriods = db.allowancePeriods || [];
+  db.allowancePeriods.push({ id: uid(), ledgerId: lid, amount: 0, startDate: start, endDate: end, categoryBudgets: [], createdAt: Date.now() });
+  allowanceViewId = null;
+  save();
+  return true;
+}
+function renderAllowance(period) {
+  const lid = db.currentLedger;
+  period = period || allowanceViewPeriod();
   let html = '';
 
   if (!period) {
@@ -858,6 +1257,12 @@ function renderAllowance() {
   }
   html += `<button class="btn btn-ghost btn-block mt8" id="addCatBudgetBtn">+ 设置分类预算</button>`;
 
+  return html;
+}
+
+function renderGoals() {
+  const lid = db.currentLedger;
+  let html = '';
   // 攒钱目标
   const goals = (db.savingsGoals || []).filter(g => g.ledgerId === lid);
   html += `<div class="section-head"><span class="section-title">攒钱目标</span><span class="section-sub">慢慢存</span></div>`;
@@ -878,6 +1283,15 @@ function renderAllowance() {
             <button class="btn-mini" data-goal-take="${g.id}">取出</button>
             <button class="btn-mini danger" data-goal-del="${g.id}">删除</button>
           </div>
+          ${(() => {
+            const hist = (Array.isArray(g.history) ? g.history : []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            if (!hist.length) return `<div class="goal-log"><div class="goal-log-empty">还没有存取明细</div></div>`;
+            const rows = hist.map(h => {
+              const isAdd = h.type === 'add';
+              return `<div class="goal-log-item" data-goal-log="${g.id}:${h.id}"><span class="goal-log-text">${escapeHtml((h.date || '').slice(5))} ${isAdd ? '存入' : '取出'}${h.note ? ' · ' + escapeHtml(h.note) : ''}</span><span class="amt ${isAdd ? 'add' : 'take'}">${isAdd ? '+' : '-'}¥${fmtMoney(h.amount)}</span></div>`;
+            }).join('');
+            return `<div class="goal-log">${rows}</div>`;
+          })()}
         </div>`;
     });
   }
@@ -885,6 +1299,10 @@ function renderAllowance() {
 
   return html;
 }
+
+
+
+
 
 function renderBudget() {
   const lid = db.currentLedger;
@@ -939,7 +1357,7 @@ function renderRecurring() {
   const items = db.recurring.filter(r => r.ledgerId === lid);
   const freqName = { daily: '每天', weekly: '每周', monthly: '每月', yearly: '每年' };
 
-  let html = `<div class="section-head"><span class="section-title">周期账单</span><span class="section-sub">自动提醒</span></div>`;
+  let html = '';
   if (items.length === 0) {
     html += `<div class="empty"><div class="big">—</div><p>还没有周期账单</p><p style="font-size:13px">记录房租、订阅、还款等固定支出</p></div>`;
   } else {
@@ -970,9 +1388,78 @@ function renderRecurring() {
   return html;
 }
 
+/* ---------- 账户（主标签页） ---------- */
+/* ---------- 我的（账户 + 设置 聚合页） ---------- */
+function renderMe() {
+  const accts = ledgerAccounts();
+  const pref = getThemePref();
+  const themeName = ({ light: '极简白', dark: '暗夜墨', auto: '跟随系统' })[pref] || '跟随系统';
+  const row = (nav, title, desc, val) => `
+    <div class="settings-row" data-me-nav="${nav}">
+      <div class="settings-row-main">
+        <div class="settings-row-title">${title}</div>
+        <div class="settings-row-desc">${desc}</div>
+      </div>
+      <div class="settings-row-val">${val ? escapeHtml(val) : ''}<span class="chev">›</span></div>
+    </div>`;
+  return `
+    <div class="acct-page">
+      <div class="acct-scroll">
+        <div class="section-head"><span class="section-title">账户</span><span class="section-sub">共 ${accts.length} 个 · 总资产 ¥${fmtMoney(totalAssets())}</span></div>
+        <div class="settings-menu" style="margin-top:2px">
+          ${row('accounts', '账户管理', '查看 / 添加账户、账户间转账、对账', '')}
+        </div>
+        <div class="section-head"><span class="section-title">设置</span></div>
+        <div class="settings-menu" style="margin-top:2px">
+          ${row('theme', '主题外观', '浅色 / 暗色 / 跟随系统', themeName)}
+          ${row('ai', 'AI 记账', 'DeepSeek 对话式记账', '')}
+          ${row('wxpay', '微信支付自动记账', '付款通知自动识别（安卓）', '')}
+          ${row('recurring', '周期账单', '房租 / 订阅 / 还款等固定支出', '')}
+          ${row('notify', '周期账单提醒', '到期弹通知提醒', '')}
+          ${row('backup', '数据备份与恢复', '导出 / 导入 / 清空', '')}
+          ${row('about', '关于 App', '版本号与说明', '')}
+        </div>
+        <div class="settings-foot" style="text-align:center;padding:16px 0 4px;color:var(--muted);font-size:12px">记账本 · 数据全部保存在本机，不上传服务器</div>
+      </div>
+    </div>`;
+}
+
+function renderAccounts() {
+  const accts = ledgerAccounts();
+  let html = `<div class="acct-page">`;
+  html += `<div class="section-head"><span class="section-title">账户</span></div>`;
+  html += `<div class="card" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <span style="font-size:13px;color:var(--muted)">总资产</span>
+      <span style="font-size:22px;font-weight:700">¥${fmtMoney(totalAssets())}</span>
+    </div>`;
+  html += `<div class="acct-scroll"><div id="acctList">${accountsListHtml(accts)}</div></div>`;
+  html += `<div class="acct-actions">`;
+  html += `<button class="btn btn-primary btn-block" id="addAccountBtn">+ 添加账户</button>`;
+  html += `<button class="btn btn-ghost btn-block" id="addTransferBtn" ${accts.length < 2 ? 'disabled' : ''}>⇄ 账户间转账</button>`;
+  html += `</div></div>`;
+  return html;
+}
+
+/* ---------- 计划（生活费 + 周期账单 合并页） ---------- */
+function renderPlan() {
+  const period = allowanceViewPeriod();
+  let html = `<div class="acct-page">`;
+  html += `<div class="section-head"><span class="section-title">计划</span><span class="section-sub">生活费周期</span></div>`;
+  if (!period) {
+    html += `<div class="acct-scroll"><div class="empty"><div class="big">—</div><p>还没有生活费周期</p><p style="font-size:13px;color:var(--muted);line-height:1.6">收到生活费时点下面按钮，开一期生活费，<br>就能看到每天还能花多少、会不会提前花完</p></div>${renderGoals()}</div>`;
+    html += `<div class="acct-actions"><button class="btn btn-primary btn-block" id="addAllowanceBtn">+ 开学费（收到生活费了）</button></div>`;
+  } else {
+    html += `<div class="acct-scroll">${renderAllowanceBar(period)}${renderAllowance(period)}${renderGoals()}</div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
 /* ===================== 事件绑定 ===================== */
 function attachViewEvents() {
   const view = document.getElementById('view');
+  const meNav = view.querySelectorAll('[data-me-nav]');
+  meNav.forEach(el => el.addEventListener('click', () => openSettings(el.dataset.meNav)));
 
   // 统计模式切换
   const sm = document.getElementById('statMode');
@@ -1003,7 +1490,17 @@ function attachViewEvents() {
   const addAllowanceBtn = document.getElementById('addAllowanceBtn');
   if (addAllowanceBtn) addAllowanceBtn.addEventListener('click', () => openAllowanceForm());
   const editAllowanceBtn = document.getElementById('editAllowanceBtn');
-  if (editAllowanceBtn) editAllowanceBtn.addEventListener('click', () => openAllowanceForm(currentAllowance().id));
+  if (editAllowanceBtn) editAllowanceBtn.addEventListener('click', () => openAllowanceForm((allowanceViewPeriod() || {}).id));
+  const planEditAllowBtn = document.getElementById('planEditAllowBtn');
+  if (planEditAllowBtn) planEditAllowBtn.addEventListener('click', () => openAllowanceForm((allowanceViewPeriod() || {}).id));
+  const planNewAllowBtn = document.getElementById('planNewAllowBtn');
+  if (planNewAllowBtn) planNewAllowBtn.addEventListener('click', () => openAllowanceForm());
+  const allowPrev = document.getElementById('allowPrev');
+  if (allowPrev) allowPrev.addEventListener('click', () => allowShift(1));
+  const allowNext = document.getElementById('allowNext');
+  if (allowNext) allowNext.addEventListener('click', () => allowShift(-1));
+  const allowPick = document.getElementById('allowPick');
+  if (allowPick) allowPick.addEventListener('click', () => openAllowancePicker());
   const addCatBudgetBtn = document.getElementById('addCatBudgetBtn');
   if (addCatBudgetBtn) addCatBudgetBtn.addEventListener('click', () => openCatBudgetForm());
   view.querySelectorAll('[data-catbudget]').forEach(el => el.addEventListener('click', () => openCatBudgetForm(el.dataset.catbudget)));
@@ -1012,13 +1509,44 @@ function attachViewEvents() {
   view.querySelectorAll('[data-goal-add]').forEach(el => el.addEventListener('click', () => goalAdjust(el.dataset.goalAdd, 'add')));
   view.querySelectorAll('[data-goal-take]').forEach(el => el.addEventListener('click', () => goalAdjust(el.dataset.goalTake, 'take')));
   view.querySelectorAll('[data-goal-del]').forEach(el => el.addEventListener('click', () => delGoal(el.dataset.goalDel)));
+  view.querySelectorAll('[data-goal-log]').forEach(el => el.addEventListener('click', () => { const parts = el.dataset.goalLog.split(':'); openGoalLogDetail(parts[0], parts[1]); }));
+
+  // 好物账
+  const addAssetBtn = document.getElementById('addAssetBtn');
+  if (addAssetBtn) addAssetBtn.addEventListener('click', () => openAssetForm());
+  view.querySelectorAll('[data-asset-edit]').forEach(el => el.addEventListener('click', () => openAssetForm(el.dataset.assetEdit)));
+  view.querySelectorAll('[data-asset-del]').forEach(el => el.addEventListener('click', () => {
+    const a = (db.assets || []).find(x => x.id === el.dataset.assetDel);
+    confirmModal({
+      title: '删除好物', message: '确定删除「' + (a ? a.name : '') + '」？', okText: '删除', danger: true,
+      onOk: () => deleteAsset(el.dataset.assetDel)
+    });
+  }));
+
+  // 首页账户概览 → 账户管理
+  view.querySelectorAll('[data-goto-accounts]').forEach(el => el.addEventListener('click', () => switchTab('accounts')));
+
+  // 账户页（主标签）
+  const acctListEl = document.getElementById('acctList');
+  if (acctListEl) acctListEl.addEventListener('click', (e) => {
+    const sy = e.target.closest('[data-acct-sync]');
+    if (sy) { reconcileAccount(sy.dataset.acctSync); return; }
+    const ed = e.target.closest('[data-acct-edit]');
+    if (ed) { openAccountForm(ed.dataset.acctEdit); return; }
+    const del = e.target.closest('[data-acct-del]');
+    if (del) { confirmDeleteAccount(del.dataset.acctDel); return; }
+  });
+  const pageAddAccountBtn = document.getElementById('addAccountBtn');
+  if (pageAddAccountBtn) pageAddAccountBtn.addEventListener('click', () => openAccountForm());
+  const pageAddTransferBtn = document.getElementById('addTransferBtn');
+  if (pageAddTransferBtn) pageAddTransferBtn.addEventListener('click', () => openTransferForm());
 }
 
 /* ===================== 弹层 ===================== */
 const modalRoot = document.getElementById('modalRoot');
 
-function openModal(html) {
-  modalRoot.innerHTML = `<div class="modal-backdrop"></div><div class="modal-sheet">${html}</div>`;
+function openModal(html, cls) {
+  modalRoot.innerHTML = `<div class="modal-backdrop"></div><div class="modal-sheet${cls ? ' ' + cls : ''}">${html}</div>`;
   modalRoot.classList.remove('hidden');
   modalRoot.querySelector('.modal-backdrop').addEventListener('click', closeModal);
   modalRoot.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
@@ -1145,6 +1673,12 @@ function openAddTx(preset) {
 function renderAddTxModal() {
   const cats = CATEGORIES[formState.type];
   if (!formState.categoryId) formState.categoryId = cats[0].id;
+  // 账户：有账户时提供选择（默认第一个），无账户则整行不出现，保持极简
+  const accts = ledgerAccounts();
+  if (accts.length && !accts.some(a => a.id === formState.accountId)) formState.accountId = accts[0].id;
+  const acctHtml = accts.length
+    ? `<div class="acct-pick-row"><span class="acct-pick-label">账户</span><div class="acct-chips" id="acctChips">${accts.map(a => `<button type="button" class="acct-chip ${formState.accountId === a.id ? 'on' : ''}" data-acct="${a.id}">${escapeHtml(a.name)}</button>`).join('')}</div></div>`
+    : '';
 
   // 最近分类置顶
   const rec = recentCats(formState.type).filter(id => cats.some(c => c.id === id));
@@ -1152,9 +1686,7 @@ function renderAddTxModal() {
   const ordered = orderedIds.map(id => cats.find(c => c.id === id));
 
   const catCells = ordered.map(c => `
-    <div class="cat-cell ${formState.categoryId === c.id ? 'selected' : ''}" data-cat="${c.id}">
-      <span class="ci">${catDot(c,10)}</span>${c.name}
-    </div>`).join('');
+    <div class="cat-cell ${formState.categoryId === c.id ? 'selected' : ''}" data-cat="${c.id}">${c.name}</div>`).join('');
 
   const display = keypadExpr || '0';
 
@@ -1170,14 +1702,7 @@ function renderAddTxModal() {
     <div class="amount-display ${formState.type}">
       <span class="cur">¥</span><span id="amountShow">${display}</span>
     </div>
-    <div class="chips" id="chips">
-      <span class="chip" data-chip="10">10</span>
-      <span class="chip" data-chip="20">20</span>
-      <span class="chip" data-chip="50">50</span>
-      <span class="chip" data-chip="100">100</span>
-      <span class="chip" data-chip="200">200</span>
-      <span class="chip" data-chip="500">500</span>
-    </div>
+    ${acctHtml}
     <div class="form-group">
       <div class="cat-grid" id="catGrid">${catCells}</div>
     </div>
@@ -1200,12 +1725,18 @@ function renderAddTxModal() {
     <div class="keypad-sub">
       <button data-k="again" class="btn-again">保存并再记一笔</button>
     </div>
-  `);
+  `, 'addtx-sheet');
 
   const show = () => { const el = document.getElementById('amountShow'); if (el) el.textContent = keypadExpr || '0'; };
 
   document.getElementById('noteInput').addEventListener('input', e => formState.note = e.target.value);
   document.getElementById('dateInput').addEventListener('change', e => formState.date = e.target.value);
+
+  const acctChips = document.getElementById('acctChips');
+  if (acctChips) acctChips.addEventListener('click', e => {
+    const b = e.target.closest('[data-acct]');
+    if (b) { formState.accountId = b.dataset.acct; renderAddTxModal(); }
+  });
 
   document.getElementById('typeToggle').addEventListener('click', e => {
     const b = e.target.closest('[data-type]');
@@ -1218,10 +1749,6 @@ function renderAddTxModal() {
   document.getElementById('catGrid').addEventListener('click', e => {
     const c = e.target.closest('[data-cat]');
     if (c) { formState.categoryId = c.dataset.cat; rememberCat(formState.type, c.dataset.cat); renderAddTxModal(); }
-  });
-  document.getElementById('chips').addEventListener('click', e => {
-    const c = e.target.closest('[data-chip]');
-    if (c) { keypadExpr = c.dataset.chip; show(); }
   });
   document.getElementById('keypad').addEventListener('click', e => {
     const b = e.target.closest('[data-k]');
@@ -1248,6 +1775,7 @@ function saveTx(againOrClose) {
     const t = db.transactions.find(x => x.id === formState.editId);
     if (t) {
       t.type = formState.type; t.categoryId = formState.categoryId;
+      t.accountId = formState.accountId || null;
       t.amount = Math.round(val * 100) / 100; t.note = formState.note.trim();
       t.date = formState.date || todayStr();
     }
@@ -1258,6 +1786,7 @@ function saveTx(againOrClose) {
     ledgerId: db.currentLedger,
     type: formState.type,
     categoryId: formState.categoryId,
+    accountId: formState.accountId || null,
     amount: Math.round(val * 100) / 100,
     note: formState.note.trim(),
     date: formState.date || todayStr(),
@@ -1291,6 +1820,7 @@ function openTxDetail(id) {
       <div class="rec-icon" style="margin:0 auto 10px;width:60px;height:60px;justify-content:center">${catDot(cat,26)}</div>
       <div style="font-size:30px;font-weight:800;color:${t.type==='income'?'var(--green)':'var(--text)'}">${t.type==='income'?'+':'-'}¥${fmtMoney(t.amount)}</div>
       <div style="color:var(--muted);margin-top:6px">${escapeHtml(cat.name)} · ${t.date}</div>
+      ${accountById(t.accountId) ? `<div style="color:var(--muted);margin-top:4px;font-size:13px">账户：${escapeHtml(accountLabel(t.accountId))}</div>` : ''}
       ${t.note ? `<div style="margin-top:8px">${escapeHtml(t.note)}</div>` : ''}
     </div>
     <div class="row mt8">
@@ -1308,7 +1838,7 @@ function openTxDetail(id) {
     });
   });
   document.getElementById('editTxBtn').addEventListener('click', () => {
-    openAddTx({ type: t.type, categoryId: t.categoryId, amount: String(t.amount), note: t.note, date: t.date, editId: id });
+    openAddTx({ type: t.type, categoryId: t.categoryId, accountId: t.accountId, amount: String(t.amount), note: t.note, date: t.date, editId: id });
   });
 }
 
@@ -1413,6 +1943,7 @@ function openAllowanceForm(id) {
         id: uid(), ledgerId: db.currentLedger, amount: amt,
         startDate, endDate, categoryBudgets: [], createdAt: Date.now()
       });
+      allowanceViewId = null;
     }
     save(); closeModal(); toast('已保存'); render();
   });
@@ -1422,6 +1953,7 @@ function openAllowanceForm(id) {
         title: '删除本期生活费', message: '删除本期生活费？已记录的交易不会删除。', okText: '删除', danger: true,
         onOk: () => {
           db.allowancePeriods = db.allowancePeriods.filter(p => p.id !== old.id);
+          if (allowanceViewId === old.id) allowanceViewId = null;
           save(); closeModal(); toast('已删除'); render();
         }
       });
@@ -1500,7 +2032,7 @@ function openGoalForm() {
     if (!name) { toast('请输入目标名称'); return; }
     if (!target || target <= 0) { toast('请输入目标金额'); return; }
     db.savingsGoals = db.savingsGoals || [];
-    db.savingsGoals.push({ id: uid(), ledgerId: db.currentLedger, name, target, saved: 0, createdAt: Date.now() });
+    db.savingsGoals.push({ id: uid(), ledgerId: db.currentLedger, name, target, saved: 0, history: [], createdAt: Date.now() });
     save(); closeModal(); toast('已创建'); render();
   });
 }
@@ -1515,9 +2047,13 @@ function goalAdjust(id, mode) {
     notePlaceholder: '备注（可选）',
     onOk(amt, note) {
       if (!amt || amt <= 0) { toast('请输入有效金额'); return false; }
-      if (mode === 'add') g.saved += amt;
-      else { g.saved = Math.max(0, g.saved - amt); }
+      const before = g.saved || 0;
+      let actual = amt;
+      if (mode === 'add') { g.saved = before + amt; }
+      else { actual = Math.min(before, amt); g.saved = Math.max(0, before - amt); }
       g.lastNote = note || '';
+      g.history = Array.isArray(g.history) ? g.history : [];
+      g.history.push({ id: uid(), type: mode, amount: Math.round(actual * 100) / 100, date: todayStr(), note: note || '', createdAt: Date.now() });
       save(); toast(mode === 'add' ? '已存入' : '已取出'); render();
       return true;
     }
@@ -1532,6 +2068,45 @@ function delGoal(id) {
       save(); toast('已删除'); render();
     }
   });
+}
+
+function delGoalHistory(goalId, histId) {
+  const g = (db.savingsGoals || []).find(x => x.id === goalId);
+  if (!g || !Array.isArray(g.history)) return;
+  const h = g.history.find(x => x.id === histId);
+  if (!h) return;
+  const isAdd = h.type === 'add';
+  confirmModal({
+    title: '删除这条明细',
+    message: `删除这笔「${isAdd ? '存入' : '取出'} ¥${fmtMoney(h.amount)}」记录？攒钱目标的已存金额会同步调整。`,
+    okText: '删除', danger: true,
+    onOk: () => {
+      g.saved = Math.max(0, Math.round(((g.saved || 0) + (isAdd ? -h.amount : h.amount)) * 100) / 100);
+      g.history = g.history.filter(x => x.id !== histId);
+      save(); toast('已删除'); render();
+    }
+  });
+}
+
+function openGoalLogDetail(goalId, histId) {
+  const g = (db.savingsGoals || []).find(x => x.id === goalId);
+  if (!g || !Array.isArray(g.history)) return;
+  const h = g.history.find(x => x.id === histId);
+  if (!h) return;
+  const isAdd = h.type === 'add';
+  openModal(`
+    <div class="modal-head"><span class="modal-title">${isAdd ? '存入' : '取出'}明细</span><button class="modal-close" data-close>×</button></div>
+    <div class="card" style="margin:0 0 14px">
+      <div class="detail-row"><span class="detail-k">目标</span><span class="detail-v">${escapeHtml(g.name)}</span></div>
+      <div class="detail-row"><span class="detail-k">类型</span><span class="detail-v">${isAdd ? '存入' : '取出'}</span></div>
+      <div class="detail-row"><span class="detail-k">金额</span><span class="detail-v ${isAdd ? 'income' : 'expense'}" style="color:${isAdd ? 'var(--green)' : 'var(--red)'}">${isAdd ? '+' : '-'}¥${fmtMoney(h.amount)}</span></div>
+      <div class="detail-row"><span class="detail-k">日期</span><span class="detail-v">${escapeHtml(h.date || '')}</span></div>
+      ${h.note ? `<div class="detail-row"><span class="detail-k">备注</span><span class="detail-v">${escapeHtml(h.note)}</span></div>` : ''}
+    </div>
+    <div class="row"><button class="btn btn-ghost" data-close>关闭</button><button class="btn btn-danger" id="goalLogDelBtn">删除这条</button></div>
+  `);
+  const btn = document.getElementById('goalLogDelBtn');
+  if (btn) btn.addEventListener('click', () => { closeModal(); delGoalHistory(goalId, histId); });
 }
 
 /* ---------- 周期账单表单 ---------- */
@@ -1705,8 +2280,232 @@ function openManageLedgers() {
   }));
 }
 
-/* ---------- 设置 ---------- */
-function openSettings() {
+/* ---------- 设置（多界面管理） ---------- */
+/* 设置采用"主页菜单 + 子页面"的多界面结构：主页列出入口，点进各自独立子页，子页左上角可返回。 */
+function openSettings(page) {
+  if (typeof page !== 'string') page = 'home';   // 兼容直接作为事件处理器调用
+  if (page === 'theme') return settingsThemePage();
+  if (page === 'ai') return settingsAIPage();
+  if (page === 'wxpay') return settingsWxpayPage();
+  if (page === 'notify') return settingsNotifyPage();
+  if (page === 'accounts') return settingsAccountsPage();
+  if (page === 'recurring') return settingsRecurringPage();
+  if (page === 'backup') return settingsBackupPage();
+  if (page === 'about') return settingsAboutPage();
+  return settingsHomePage();
+}
+
+/* 子页面外壳：左侧返回 + 居中标题 + 关闭 */
+function settingsShell(title, bodyHtml) {
+  openModal(
+    `<div class="modal-head settings-head">
+       <button class="modal-back" id="settingsBack" aria-label="返回">‹</button>
+       <span class="modal-title" style="flex:1;text-align:center">${escapeHtml(title)}</span>
+       <button class="modal-close" data-close>×</button>
+     </div>` + bodyHtml
+  );
+  const back = document.getElementById('settingsBack');
+  if (back) back.addEventListener('click', () => openSettings('home'));
+}
+
+/* 设置主页：菜单入口 */
+function settingsHomePage() {
+  const pref = getThemePref();
+  const themeName = ({ light: '极简白', dark: '暗夜墨', auto: '跟随系统' })[pref] || '跟随系统';
+  const row = (nav, title, desc, val) => `
+    <div class="settings-row" data-nav="${nav}">
+      <div class="settings-row-main">
+        <div class="settings-row-title">${title}</div>
+        <div class="settings-row-desc">${desc}</div>
+      </div>
+      <div class="settings-row-val">${val ? escapeHtml(val) : ''}<span class="chev">›</span></div>
+    </div>`;
+  openModal(`
+    <div class="modal-head"><span class="modal-title">设置</span><button class="modal-close" data-close>×</button></div>
+    <div class="settings-menu">
+      ${row('theme', '主题外观', '浅色 / 暗色 / 跟随系统', themeName)}
+      ${row('ai', 'AI 记账', 'DeepSeek 对话式记账', '')}
+      ${row('wxpay', '微信支付自动记账', '付款通知自动识别（安卓）', '')}
+      ${row('recurring', '周期账单', '房租 / 订阅 / 还款等固定支出', '')}
+      ${row('notify', '周期账单提醒', '到期弹通知提醒', '')}
+      ${row('accounts', '账户管理', '现金 / 银行卡 / 微信 / 支付宝', '')}
+      ${row('backup', '数据备份与恢复', '导出 / 导入 / 清空', '')}
+      ${row('about', '关于 App', '版本号与说明', '')}
+    </div>
+    <div class="settings-foot">记账本 · 数据全部保存在本机，私密安全，不上传服务器。</div>
+  `);
+  modalRoot.querySelectorAll('[data-nav]').forEach(el =>
+    el.addEventListener('click', () => openSettings(el.dataset.nav))
+  );
+}
+
+/* 子页：账户管理 */
+function settingsRecurringPage() {
+  settingsShell('周期账单', `
+    <div class="settings-note" style="margin-top:0">记录房租、订阅、还款等固定支出；到期在「周期账单提醒」里弹通知。</div>
+    <div id="recList">${renderRecurring()}</div>
+  `);
+  const recList = modalRoot.querySelector('#recList');
+  if (recList) {
+    recList.querySelectorAll('[data-rec-now]').forEach(el => el.addEventListener('click', () => { recurringToTx(el.dataset.recNow); settingsRecurringPage(); }));
+    recList.querySelectorAll('[data-rec-del]').forEach(el => el.addEventListener('click', () => { delRecurring(el.dataset.recDel); settingsRecurringPage(); }));
+  }
+  const addRecBtn = modalRoot.querySelector('#addRecBtn');
+  if (addRecBtn) addRecBtn.addEventListener('click', () => openRecurringForm());
+}
+
+function refreshAccountsUI() {
+  if (activeTab === 'accounts' || activeTab === 'me') { render(); }
+  else { openSettings('accounts'); }
+}
+
+function settingsAccountsPage() {
+  const accts = ledgerAccounts();
+  settingsShell('账户管理', `
+    <div class="settings-note" style="margin-top:0">给现金、银行卡、微信、支付宝分别建账户，记账时选择它，余额自动计算。</div>
+    <div id="acctList">${accountsListHtml(accts)}</div>
+    <button class="btn btn-primary btn-block" id="addAccountBtn" style="margin-top:12px">+ 添加账户</button>
+    <button class="btn btn-ghost btn-block" id="addTransferBtn" style="margin-top:8px" ${accts.length < 2 ? 'disabled' : ''}>⇄ 账户间转账</button>
+    <div class="settings-note">余额 = 期初余额 + 收入 − 支出 + 转入 − 转出。</div>
+  `);
+  modalRoot.querySelector('#addAccountBtn').addEventListener('click', () => openAccountForm());
+  const tb = modalRoot.querySelector('#addTransferBtn');
+  if (tb) tb.addEventListener('click', () => openTransferForm());
+  modalRoot.querySelector('#acctList').addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-acct-edit]');
+    if (ed) { openAccountForm(ed.dataset.acctEdit); return; }
+    const sy = e.target.closest('[data-acct-sync]');
+    if (sy) { reconcileAccount(sy.dataset.acctSync); return; }
+    const del = e.target.closest('[data-acct-del]');
+    if (del) { confirmDeleteAccount(del.dataset.acctDel); return; }
+  });
+}
+
+function accountsListHtml(accts) {
+  if (!accts.length) {
+    return `<div class="empty" style="padding:26px 10px"><div class="big">—</div><p>还没有账户</p><p style="font-size:13px;color:var(--muted)">添加现金 / 银行卡 / 微信 / 支付宝账户</p></div>`;
+  }
+  return accts.map(a => {
+    const bal = accountBalance(a.id);
+    return `<div class="acct-row" data-acct-row="${a.id}">
+        <div class="acct-icon" style="background:${accountTypeColor(a.type)}">${escapeHtml((a.name || '?').slice(0, 1))}</div>
+        <div class="acct-main">
+          <div class="acct-name">${escapeHtml(a.name)} <span class="acct-type">${accountTypeLabel(a.type)}</span></div>
+          <div class="acct-sub">余额 <b class="${bal < 0 ? 'neg' : ''}">¥${fmtMoney(bal)}</b>${a.note ? ' · ' + escapeHtml(a.note) : ''}</div>
+        </div>
+        <div class="acct-acts">
+          <button class="btn-mini" data-acct-sync="${a.id}">对账</button>
+          <button class="btn-mini" data-acct-edit="${a.id}">编辑</button>
+          <button class="btn-mini danger" data-acct-del="${a.id}">删除</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function openAccountForm(id) {
+  const old = id ? accountById(id) : null;
+  const typeOpts = Object.keys(ACCOUNT_TYPES).map(k =>
+    `<option value="${k}" ${old && old.type === k ? 'selected' : (old ? '' : (k === 'cash' ? 'selected' : ''))}>${ACCOUNT_TYPES[k]}</option>`).join('');
+  openModal(`
+    <div class="modal-head"><span class="modal-title">${old ? '编辑账户' : '添加账户'}</span><button class="modal-close" data-close>×</button></div>
+    <div class="form-group"><label class="form-label">账户名称</label>
+      <input class="input" id="acctName" type="text" maxlength="20" placeholder="如 现金 / 招商银行卡 / 微信" value="${old ? escapeHtml(old.name) : ''}" /></div>
+    <div class="form-group"><label class="form-label">类型</label>
+      <select class="select" id="acctType">${typeOpts}</select></div>
+    <div class="form-group"><label class="form-label">期初余额（元，可选）</label>
+      <input class="input" id="acctInit" type="text" inputmode="decimal" placeholder="0" value="${old ? (old.init || 0) : '0'}" /></div>
+    <div class="form-group"><label class="form-label">备注（可选）</label>
+      <input class="input" id="acctNote" type="text" maxlength="30" value="${old ? escapeHtml(old.note || '') : ''}" /></div>
+    <div class="row"><button class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" id="saveAcct">保存</button></div>
+  `);
+  setTimeout(() => { try { const el = document.getElementById('acctName'); if (el && !old) el.focus(); } catch (e) {} }, 50);
+  document.getElementById('saveAcct').addEventListener('click', () => {
+    const name = (document.getElementById('acctName').value || '').trim();
+    const type = document.getElementById('acctType').value || 'cash';
+    const initRaw = Number(document.getElementById('acctInit').value);
+    const note = (document.getElementById('acctNote').value || '').trim();
+    if (!name) { toast('请填写账户名称'); return; }
+    const init = isFinite(initRaw) ? Math.round(initRaw * 100) / 100 : 0;
+    if (old) { old.name = name; old.type = type; old.init = init; old.note = note; }
+    else { (db.accounts = db.accounts || []).push({ id: uid(), ledgerId: db.currentLedger, name, type, init, note, createdAt: Date.now() }); }
+    save(); render(); toast(old ? '已保存' : '已添加账户'); refreshAccountsUI();
+  });
+}
+
+function openTransferForm() {
+  const accts = ledgerAccounts();
+  if (accts.length < 2) { toast('至少需要两个账户'); return; }
+  const opts = accts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+  openModal(`
+    <div class="modal-head"><span class="modal-title">账户间转账</span><button class="modal-close" data-close>×</button></div>
+    <div class="form-group"><label class="form-label">转出账户</label><select class="select" id="trFrom">${opts}</select></div>
+    <div class="form-group"><label class="form-label">转入账户</label><select class="select" id="trTo">${opts}</select></div>
+    <div class="form-group"><label class="form-label">金额（元）</label><input class="input" id="trAmount" type="text" inputmode="decimal" placeholder="0" /></div>
+    <div class="row form-group">
+      <div><label class="form-label">日期</label><input class="input" id="trDate" type="date" value="${todayStr()}" /></div>
+      <div><label class="form-label">备注（可选）</label><input class="input" id="trNote" type="text" maxlength="30" /></div>
+    </div>
+    <div class="row"><button class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" id="saveTransfer">保存</button></div>
+  `);
+  const toSel = document.getElementById('trTo');
+  if (toSel && accts[1]) toSel.value = accts[1].id;
+  document.getElementById('saveTransfer').addEventListener('click', () => {
+    const fromId = document.getElementById('trFrom').value;
+    const toId = document.getElementById('trTo').value;
+    const amt = Number(document.getElementById('trAmount').value);
+    const date = document.getElementById('trDate').value || todayStr();
+    const note = (document.getElementById('trNote').value || '').trim();
+    if (!fromId || !toId) { toast('请选择账户'); return; }
+    if (fromId === toId) { toast('转出和转入不能是同一账户'); return; }
+    if (!amt || amt <= 0) { toast('请输入有效金额'); return; }
+    (db.transfers = db.transfers || []).push({ id: uid(), ledgerId: db.currentLedger, fromId, toId, amount: Math.round(amt * 100) / 100, date, note, createdAt: Date.now() });
+    save(); render(); toast('已转账'); refreshAccountsUI();
+  });
+}
+
+function confirmDeleteAccount(id) {
+  const a = accountById(id);
+  const usedTx = (db.transactions || []).filter(t => t.accountId === id && t.ledgerId === db.currentLedger).length;
+  const usedTr = (db.transfers || []).filter(x => x.ledgerId === db.currentLedger && (x.fromId === id || x.toId === id)).length;
+  const extra = (usedTx || usedTr) ? `该账户还有 ${usedTx} 笔交易、${usedTr} 笔转账，删除后交易会变成「未指定账户」，转账记录将被移除。` : '';
+  confirmModal({
+    title: '删除账户',
+    message: '确定删除账户「' + (a ? a.name : '') + '」？' + extra,
+    okText: '删除', danger: true,
+    onOk: () => deleteAccount(id)
+  });
+}
+function deleteAccount(id) {
+  db.transfers = (db.transfers || []).filter(x => !(x.ledgerId === db.currentLedger && (x.fromId === id || x.toId === id)));
+  (db.transactions || []).forEach(t => { if (t.accountId === id) t.accountId = null; });
+  db.accounts = (db.accounts || []).filter(a => a.id !== id);
+  save(); render(); toast('已删除账户'); refreshAccountsUI();
+}
+
+/* 对账：用真实现有余额校正账户（只调整期初基准 init，不产生收支流水，不影响统计） */
+function reconcileAccount(id) {
+  const a = accountById(id);
+  if (!a) return;
+  const cur = accountBalance(id);
+  openModal(`
+    <div class="modal-head"><span class="modal-title">更新余额 · 对账</span><button class="modal-close" data-close>×</button></div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.7;margin:0 0 10px">账户「${escapeHtml(a.name)}」当前账面余额 ¥${fmtMoney(cur)}。填入微信 / 银行卡里的真实现有余额，App 会自动校正（只调整期初基准，不影响收支统计）。</div>
+    <div class="form-group"><label class="form-label">真实余额（元）</label><input class="input" id="reconInput" type="text" inputmode="decimal" value="${cur}" /></div>
+    <div class="row"><button class="btn btn-ghost" data-close>取消</button><button class="btn btn-primary" id="reconOk">对账</button></div>
+  `);
+  setTimeout(() => { try { const el = document.getElementById('reconInput'); el.focus(); el.select(); } catch (e) {} }, 50);
+  document.getElementById('reconOk').addEventListener('click', () => {
+    const target = Number(document.getElementById('reconInput').value);
+    if (!isFinite(target)) { toast('请输入有效数字'); return; }
+    const delta = Math.round((target - cur) * 100) / 100;
+    a.init = Math.round(((Number(a.init) || 0) + delta) * 100) / 100;
+    a.reconciledAt = Date.now();
+    save(); render(); refreshAccountsUI(); toast('已对账，余额 ¥' + fmtMoney(target));
+  });
+}
+
+/* 子页：主题外观 */
+function settingsThemePage() {
   const pref = getThemePref();
   const themeOpt = (val, name, desc) => `
     <div class="theme-opt ${pref === val ? 'active' : ''}" data-theme-val="${val}">
@@ -1714,24 +2513,31 @@ function openSettings() {
       <div class="theme-info"><div class="theme-name">${name}</div><div class="theme-desc">${desc}</div></div>
       <div class="theme-check">${pref === val ? '✓' : ''}</div>
     </div>`;
-  openModal(`
-    <div class="modal-head"><span class="modal-title">设置</span><button class="modal-close" data-close>×</button></div>
-    <div class="section-title" style="margin-bottom:10px">主题外观</div>
+  settingsShell('主题外观', `
     <div class="theme-list" id="themeList">
       ${themeOpt('light', '极简白', '白底绿点缀，干净清爽')}
       ${themeOpt('dark', '暗夜墨', '深灰蓝点缀，夜间护眼')}
       ${themeOpt('auto', '跟随系统', '自动随系统切换')}
     </div>
-    <div class="card" style="margin-top:16px">
-      <div style="font-size:14px;color:var(--muted);line-height:1.7">
-        记账本 · 数据全部保存在本机浏览器中，私密安全，不上传服务器。<br>
-        建议定期导出备份。
-      </div>
-      <div id="storageInfo" style="margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7"></div>
-    </div>
-    <div class="section-title" style="margin:16px 0 10px">AI 记账（DeepSeek）</div>
-    <div id="wxpaySection"></div>
-    <div id="recurringNotifySection"></div>
+    <div class="settings-note">选择后立即生效，并记住你的偏好。</div>
+  `);
+  document.getElementById('themeList').addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-theme-val]');
+    if (!opt) return;
+    const val = opt.dataset.themeVal;
+    setThemePref(val);
+    modalRoot.querySelectorAll('.theme-opt').forEach(el => {
+      const on = el.dataset.themeVal === val;
+      el.classList.toggle('active', on);
+      el.querySelector('.theme-check').textContent = on ? '✓' : '';
+    });
+    toast('主题已切换');
+  });
+}
+
+/* 子页：AI 记账（DeepSeek） */
+function settingsAIPage() {
+  settingsShell('AI 记账（DeepSeek）', `
     <div class="card" style="margin-bottom:12px">
       <label class="form-label">DeepSeek API Key</label>
       <input class="input" id="aiKeyInput" type="password" placeholder="sk-..." value="${escapeHtml(getAIKey())}" autocomplete="off" />
@@ -1747,229 +2553,332 @@ function openSettings() {
       <button class="btn btn-ghost btn-block" id="aiFetchModelsBtn" style="margin-top:8px;font-size:13px">自动识别可用模型</button>
       <div id="aiModelHint" style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.6"></div>
     </div>
+  `);
+  const saveAI = () => {
+    const k = (document.getElementById('aiKeyInput').value || '').trim();
+    const m = document.getElementById('aiModelInput').value;
+    setAIKey(k);
+    setAIModel(m);
+    toast(k ? 'AI 设置已保存' : '已清空 Key');
+  };
+  document.getElementById('aiKeyInput').addEventListener('change', saveAI);
+  document.getElementById('aiModelInput').addEventListener('change', saveAI);
+  const fetchModelsBtn = document.getElementById('aiFetchModelsBtn');
+  if (fetchModelsBtn) fetchModelsBtn.addEventListener('click', async () => {
+    const k = (document.getElementById('aiKeyInput').value || '').trim() || getAIKey();
+    const hint = document.getElementById('aiModelHint');
+    if (!k) { if (hint) hint.textContent = '请先填写 API Key'; return; }
+    if (hint) hint.textContent = '正在识别…';
+    fetchModelsBtn.disabled = true;
+    try {
+      const list = await fetchDeepSeekModels(k);
+      const sel = document.getElementById('aiModelInput');
+      if (!list.length) { if (hint) hint.textContent = '未获取到模型列表，可继续手动选择'; return; }
+      const cur = sel.value;
+      sel.innerHTML = list.map(id => `<option value="${escapeHtml(id)}" ${id === cur ? 'selected' : ''}>${escapeHtml(id)}</option>`).join('');
+      if (!list.includes(cur)) { sel.value = list[0]; }
+      setAIModel(sel.value);
+      if (hint) hint.textContent = '已识别到 ' + list.length + ' 个可用模型：' + list.join('、');
+    } catch (e) {
+      if (hint) hint.textContent = '识别失败：' + (e.message || e);
+    } finally { fetchModelsBtn.disabled = false; }
+  });
+}
+
+/* 子页：微信支付自动记账 */
+function settingsWxpayPage() {
+  settingsShell('微信支付自动记账', '<div id="wxpaySection"></div>');
+  fillWxPaySection();
+}
+
+/* ── 微信支付自动记账（安卓可自动读通知；浏览器无法读系统通知，仅给说明） ── */
+function fillWxPaySection() {
+  const sec = document.getElementById('wxpaySection');
+  if (!sec) return;
+  if (isNativeApp()) {
+    let granted = false;
+    try { granted = !!NativeBridge.isWxPayGranted(); } catch (e) {}
+    const accts = ledgerAccounts();
+    let boundAcc = _wxAccMap()[db.currentLedger] || '';
+    if (boundAcc && !accts.some(a => a.id === boundAcc)) boundAcc = '';
+    const accOptions = '<option value="">自动（按类型）</option>' + accts.map(a => `<option value="${a.id}"${boundAcc === a.id ? ' selected' : ''}>${escapeHtml(a.name)} · ${ACCOUNT_TYPES[a.type] || a.type}</option>`).join('');
+    sec.innerHTML = `
+      <div class="card" style="margin-bottom:12px">
+        <div style="font-size:14px;line-height:1.7">
+          开启后，用微信付款时本机通知里的「微信支付」金额会被自动识别并记成支出。<br>
+          <span style="color:var(--muted);font-size:12.5px">原理：读取系统通知（不登录微信、不碰账号，安全无封号风险）。需在系统「通知使用权」里授权本应用。</span>
+        </div>
+        <div style="margin-top:10px;font-size:13px">
+          当前状态：<b style="color:${granted ? 'var(--green)' : 'var(--muted)'}">${granted ? '已开启' : '未开启'}</b>
+        </div>
+        <div style="margin-top:14px">
+          <label class="form-label">自动记账 · 入账账户</label>
+          <select class="select" id="wxpayAccSel">${accOptions}</select>
+          <div class="settings-note" style="margin-top:6px">微信支付自动记账会记到这个账户；选「自动」则用「微信」类账户（没有就用当前账本第一个账户）。</div>
+        </div>
+        <button class="btn ${granted ? 'btn-ghost' : 'btn-primary'} btn-block" id="wxpayBtn" style="margin-top:10px">
+          ${granted ? '去系统设置检查权限' : '去开启通知使用权'}
+        </button>
+      </div>`;
+    const btn = document.getElementById('wxpayBtn');
+    if (btn) btn.addEventListener('click', () => {
+      try { NativeBridge.openWxPaySettings(); } catch (e) { toast('请在系统设置里授权通知使用权'); }
+    });
+    const accSel = document.getElementById('wxpayAccSel');
+    if (accSel) accSel.addEventListener('change', () => {
+      setWxBindAccount(accSel.value || null);
+      toast(accSel.value ? '已绑定入账账户' : '已设为自动匹配');
+    });
+  } else {
+    sec.innerHTML = `
+      <div class="card" style="margin-bottom:12px">
+        <div style="font-size:14px;line-height:1.7">
+          <span style="color:var(--muted);font-size:13px">当前是在浏览器里打开，浏览器无法读取手机系统通知，因此不能自动识别微信付款。</span>
+          <div style="margin-top:8px">替代方式：</div>
+          <div style="margin-top:4px;color:var(--muted);font-size:13px;line-height:1.7">
+            · 用「AI 记账」对话式记账：直接说“午饭 35”就自动记<br>
+            · 或手动点 + 记一笔（支持连续记账）
+          </div>
+          <div style="margin-top:8px;color:var(--muted);font-size:12.5px">
+            想用自动识别通知：请安装安卓版 App。
+          </div>
+        </div>
+      </div>`;
+  }
+  // 通用：导入微信账单（CSV）核对补录
+  try {
+    sec.insertAdjacentHTML('beforeend', `
+      <div class="card" style="margin-top:12px">
+        <div style="font-size:14px;font-weight:600">导入微信账单核对</div>
+        <div class="settings-note" style="margin-top:6px">微信 → 我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账，得到 CSV 文件。导入后按「交易单号」去重，把支出 / 收入逐笔补进当前账本（记入已绑定的入账账户）。</div>
+        <button class="btn btn-ghost btn-block" id="wxBillBtn" style="margin-top:10px">选择微信账单文件…</button>
+        <input type="file" id="wxBillFile" accept=".csv,text/csv,text/plain" class="hidden" />
+      </div>`);
+    const wb = document.getElementById('wxBillBtn');
+    const wf = document.getElementById('wxBillFile');
+    if (wb && wf) {
+      wb.addEventListener('click', () => wf.click());
+      wf.addEventListener('change', (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        e.target.value = '';
+        const rd = new FileReader();
+        rd.onload = () => handleWxBillText(String(rd.result), f.name);
+        rd.readAsText(f);
+      });
+    }
+  } catch (e) {}
+}
+
+/* ===== 微信账单（CSV）导入核对 ===== */
+function splitCsvLine(line) {
+  const out = []; let cur = ''; let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) {
+      if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += ch;
+    } else {
+      if (ch === '"') q = true;
+      else if (ch === ',') { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+  }
+  out.push(cur);
+  return out;
+}
+
+function parseWxBillCsv(text) {
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
+  let hi = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].indexOf('交易时间') >= 0 && lines[i].indexOf('收/支') >= 0) { hi = i; break; }
+  }
+  if (hi < 0) throw new Error('没找到账单表头（需含“交易时间”“收/支”等列）');
+  const header = splitCsvLine(lines[hi]).map(h => h.replace(/\s/g, ''));
+  const idx = (name) => header.findIndex(h => h.indexOf(name) >= 0);
+  const iTime = idx('交易时间'), iAmt = idx('金额'), iDir = idx('收/支');
+  const iStatus = idx('当前状态'), iNo = idx('交易单号'), iOpp = idx('交易对方'), iProd = idx('商品'), iPay = idx('支付方式');
+  if (iTime < 0 || iAmt < 0 || iDir < 0) throw new Error('账单缺少必要列（交易时间 / 金额 / 收/支）');
+  const rows = [];
+  for (let i = hi + 1; i < lines.length; i++) {
+    const ln = lines[i];
+    if (!ln || !ln.trim()) continue;
+    const c = splitCsvLine(ln);
+    if (c.length < 3) continue;
+    const t = (c[iTime] || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}/.test(t)) continue;
+    const dir = (c[iDir] || '').trim();
+    if (dir !== '收入' && dir !== '支出') continue;
+    const amount = Number((c[iAmt] || '').replace(/[¥￥,\s]/g, ''));
+    if (!isFinite(amount) || amount <= 0) continue;
+    const status = (c[iStatus] || '').trim();
+    if (status && status.indexOf('已全额退款') >= 0) continue;
+    rows.push({
+      date: t.slice(0, 10), dir, amount, status,
+      extId: (c[iNo] || '').trim(),
+      opp: (c[iOpp] || '').trim(),
+      prod: (c[iProd] || '').trim(),
+      pay: (c[iPay] || '').trim()
+    });
+  }
+  return rows;
+}
+
+function handleWxBillText(text, fname) {
+  let rows;
+  try { rows = parseWxBillCsv(text); } catch (e) { toast('解析失败：' + e.message); return; }
+  if (!rows.length) { toast('账单里没有可导入的收支记录'); return; }
+  const lid = db.currentLedger;
+  const accId = resolveWxAccountId();
+  const seenExt = new Set((db.transactions || []).map(t => t.extId).filter(Boolean));
+  const existing = (db.transactions || []).filter(t => t.ledgerId === lid);
+  const fresh = []; let dup = 0;
+  for (const r of rows) {
+    if (r.extId && seenExt.has(r.extId)) { dup++; continue; }
+    if (!r.extId) {
+      const isExp = r.dir === '支出';
+      const m = existing.some(t =>
+        t.type === (isExp ? 'expense' : 'income') && t.date === r.date &&
+        Math.abs((Number(t.amount) || 0) - r.amount) < 0.005);
+      if (m) { dup++; continue; }
+    }
+    fresh.push(r);
+    if (r.extId) seenExt.add(r.extId);
+  }
+  if (!fresh.length) { toast('全部 ' + rows.length + ' 笔都已存在，无需导入'); return; }
+  const expN = fresh.filter(r => r.dir === '支出').length;
+  const incN = fresh.filter(r => r.dir === '收入').length;
+  const accName = accId ? (accountById(accId) ? accountById(accId).name : '') : '';
+  confirmModal({
+    title: '导入微信账单',
+    message: '共解析 ' + rows.length + ' 笔，可导入 ' + fresh.length + ' 笔（支出 ' + expN + ' / 收入 ' + incN + '），跳过疑似重复 ' + dup + ' 笔。将记入账户：' + (accName || '（未绑定，不关联账户）'),
+    okText: '导入',
+    onOk: () => {
+      let n = 0;
+      fresh.forEach(r => {
+        const isExp = r.dir === '支出';
+        db.transactions.push({
+          id: uid(), ledgerId: lid,
+          type: isExp ? 'expense' : 'income',
+          categoryId: isExp ? 'wechat' : 'other_i',
+          amount: Math.round(r.amount * 100) / 100,
+          note: sanitizeWxNote(r.prod || r.opp || '微信'),
+          date: r.date,
+          accountId: accId || null,
+          extId: r.extId || undefined,
+          createdAt: Date.now()
+        });
+        n++;
+      });
+      save(); render(); toast('已导入 ' + n + ' 笔微信账单');
+    }
+  });
+}
+
+/* 子页：周期账单提醒 */
+function settingsNotifyPage() {
+  settingsShell('周期账单提醒', '<div id="recurringNotifySection"></div>');
+  fillRecurringNotifySection();
+}
+
+/* ── 周期账单到期提醒（安卓原生通知 / 浏览器 Web 通知，全平台） ── */
+function fillRecurringNotifySection() {
+  const sec = document.getElementById('recurringNotifySection');
+  if (!sec) return;
+  if (isNativeApp() && NativeBridge.getRecurringNotifyEnabled) {
+    let on = true;
+    try { on = !!NativeBridge.getRecurringNotifyEnabled(); } catch (e) {}
+    sec.innerHTML = `
+      <div class="card" style="margin-bottom:12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <div style="font-size:14px;line-height:1.6">
+            周期账单到期当天，弹系统通知提醒你（如房租、订阅）。<br>
+            <span style="color:var(--muted);font-size:12.5px">每天 09:00 自动检查，App 关闭也能提醒。不联网。</span>
+          </div>
+          <label class="switch"><input type="checkbox" id="recNotifySwitch" ${on ? 'checked' : ''}><span class="slider"></span></label>
+        </div>
+      </div>`;
+    const sw = document.getElementById('recNotifySwitch');
+    if (sw) sw.addEventListener('change', () => {
+      try { NativeBridge.setRecurringNotifyEnabled(sw.checked); toast(sw.checked ? '已开启到期提醒' : '已关闭到期提醒'); }
+      catch (e) {}
+    });
+  } else {
+    const perm = webNotifPermission();
+    let statusLine;
+    if (!webNotifSupported()) {
+      statusLine = '<b style="color:var(--muted)">当前浏览器不支持通知</b>';
+    } else if (perm === 'granted') {
+      statusLine = '<b style="color:var(--green)">已允许通知</b>';
+    } else if (perm === 'denied') {
+      statusLine = '<b style="color:var(--red)">通知已被拒绝</b>（请在浏览器/系统设置里重新允许）';
+    } else {
+      statusLine = '<b style="color:var(--muted)">尚未授权通知</b>';
+    }
+    const btnLabel = perm === 'granted' ? '发送测试提醒' : '允许通知提醒';
+    sec.innerHTML = `
+      <div class="card" style="margin-bottom:12px">
+        <div style="font-size:14px;line-height:1.6">
+          周期账单到期时，弹通知提醒你（如房租、订阅）。<br>
+          <span style="color:var(--muted);font-size:12.5px">打开 App 时自动检查到期并提醒。不联网。</span>
+        </div>
+        <div style="margin-top:10px;font-size:13px">当前状态：${statusLine}</div>
+        <button class="btn btn-primary btn-block" id="recNotifBtn" style="margin-top:10px" ${(!webNotifSupported()) ? 'disabled' : ''}>${btnLabel}</button>
+      </div>`;
+    const btn = document.getElementById('recNotifBtn');
+    if (btn) btn.addEventListener('click', async () => {
+      if (webNotifPermission() !== 'granted') {
+        const r = await requestWebNotifPermission();
+        if (r === 'granted') { toast('已允许通知'); fillRecurringNotifySection(); }
+        else { toast('未获得通知权限，请在设置里允许'); }
+      } else {
+        const n = checkRecurringWebNotify({ force: true });
+        if (n > 0) toast('已发送提醒（共' + n + '笔到期）');
+        else {
+          try {
+            if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+              navigator.serviceWorker.ready.then(reg => reg.showNotification('周期提醒测试', { body: '通知工作正常', tag: 'test', icon: 'assets/icons/icon-192.png' }));
+            } else if (webNotifSupported()) {
+              new Notification('周期提醒测试', { body: '通知工作正常', icon: 'assets/icons/icon-192.png' });
+            }
+            toast('已发送测试通知');
+          } catch (e) { toast('通知失败：' + e.message); }
+        }
+      }
+    });
+  }
+}
+
+/* 子页：数据备份与恢复 */
+function settingsBackupPage() {
+  settingsShell('数据备份与恢复', `
+    <div class="card" style="margin-bottom:12px">
+      <div style="font-size:14px;color:var(--muted);line-height:1.7">
+        数据全部保存在本机，建议定期导出备份。换设备请用「导出 / 导入」迁移。
+      </div>
+      <div id="storageInfo" style="margin-top:10px;font-size:13px;color:var(--muted);line-height:1.7"></div>
+    </div>
     <button class="btn btn-ghost btn-block mb16" id="exportBtn">导出当前账本备份（.json 文件）</button>
     <button class="btn btn-ghost btn-block mb16" id="importBtn">导入账本备份（合并 / 覆盖当前账本）</button>
     <button class="btn btn-danger btn-block" id="clearBtn">清空当前账本数据</button>
     <input type="file" id="importFile" accept=".json,application/json,text/plain" class="hidden" />
   `);
-  document.getElementById('themeList').addEventListener('click', (e) => {
-    const opt = e.target.closest('[data-theme-val]');
-    if (!opt) return;
-    const val = opt.dataset.themeVal;
-    setThemePref(val);
-    // 重新渲染选中态
-    modalRoot.querySelectorAll('.theme-opt').forEach(el => {
-      const on = el.dataset.themeVal === val;
-      el.classList.toggle('active', on);
-      el.querySelector('.theme-check').textContent = on ? '✓' : '';
-    });
-    toast('主题已切换');
-  });
+  fillStorageInfo();
   document.getElementById('exportBtn').addEventListener('click', () => {
     const backup = buildBackup();
     const json = JSON.stringify(backup, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     saveBlobAs(blob, backupFileName(), 'application/json');
   });
-  // ── 微信支付自动记账（安卓可自动读通知；浏览器无法读系统通知，仅给说明） ──
-  (function fillWxPaySection(){
-    const sec = document.getElementById('wxpaySection');
-    if (!sec) return;
-    if (isNativeApp()) {
-      // 安卓原生：真正的自动记账
-      let granted = false;
-      try { granted = !!NativeBridge.isWxPayGranted(); } catch (e) {}
-      sec.innerHTML = `
-        <div class="section-title" style="margin-bottom:10px">微信支付自动记账</div>
-        <div class="card" style="margin-bottom:12px">
-          <div style="font-size:14px;line-height:1.7">
-            开启后，用微信付款时本机通知里的「微信支付」金额会被自动识别并记成支出。<br>
-            <span style="color:var(--muted);font-size:12.5px">原理：读取系统通知（不登录微信、不碰账号，安全无封号风险）。需在系统「通知使用权」里授权本应用。</span>
-          </div>
-          <div style="margin-top:10px;font-size:13px">
-            当前状态：<b style="color:${granted ? 'var(--green)' : 'var(--muted)'}">${granted ? '已开启' : '未开启'}</b>
-          </div>
-          <button class="btn ${granted ? 'btn-ghost' : 'btn-primary'} btn-block" id="wxpayBtn" style="margin-top:10px">
-            ${granted ? '去系统设置检查权限' : '去开启通知使用权'}
-          </button>
-        </div>`;
-      const btn = document.getElementById('wxpayBtn');
-      if (btn) btn.addEventListener('click', () => {
-        try { NativeBridge.openWxPaySettings(); } catch (e) { toast('请在系统设置里授权通知使用权'); }
-      });
-    } else {
-      // 浏览器：浏览器无法读取手机系统通知，给出说明 + 替代方案
-      sec.innerHTML = `
-        <div class="section-title" style="margin-bottom:10px">微信支付自动记账</div>
-        <div class="card" style="margin-bottom:12px">
-          <div style="font-size:14px;line-height:1.7">
-            <span style="color:var(--muted);font-size:13px">当前是在浏览器里打开，浏览器无法读取手机系统通知，因此不能自动识别微信付款。</span>
-            <div style="margin-top:8px">替代方式：</div>
-            <div style="margin-top:4px;color:var(--muted);font-size:13px;line-height:1.7">
-              · 用「AI 记账」对话式记账：直接说“午饭 35”就自动记<br>
-              · 或手动点 + 记一笔（支持连续记账）
-            </div>
-            <div style="margin-top:8px;color:var(--muted);font-size:12.5px">
-              想用自动识别通知：请安装安卓版 App。
-            </div>
-          </div>
-        </div>`;
-    }
-  })();
-  // ── 周期账单到期提醒（安卓原生通知 / 浏览器 Web 通知，全平台） ──
-  function fillRecurringNotifySection(){
-    const sec = document.getElementById('recurringNotifySection');
-    if (!sec) return;
-
-    if (isNativeApp() && NativeBridge.getRecurringNotifyEnabled) {
-      // 安卓：原生每日 09:00 系统通知
-      let on = true;
-      try { on = !!NativeBridge.getRecurringNotifyEnabled(); } catch (e) {}
-      sec.innerHTML = `
-        <div class="section-title" style="margin-bottom:10px">周期账单提醒</div>
-        <div class="card" style="margin-bottom:12px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-            <div style="font-size:14px;line-height:1.6">
-              周期账单到期当天，弹系统通知提醒你（如房租、订阅）。<br>
-              <span style="color:var(--muted);font-size:12.5px">每天 09:00 自动检查，App 关闭也能提醒。不联网。</span>
-            </div>
-            <label class="switch"><input type="checkbox" id="recNotifySwitch" ${on ? 'checked' : ''}><span class="slider"></span></label>
-          </div>
-        </div>`;
-      const sw = document.getElementById('recNotifySwitch');
-      if (sw) sw.addEventListener('change', () => {
-        try { NativeBridge.setRecurringNotifyEnabled(sw.checked); toast(sw.checked ? '已开启到期提醒' : '已关闭到期提醒'); }
-        catch (e) {}
-      });
-    } else {
-      // 浏览器：用 Web Notification，打开时应允通知权限
-      const perm = webNotifPermission();
-      let statusLine;
-      if (!webNotifSupported()) {
-        statusLine = '<b style="color:var(--muted)">当前浏览器不支持通知</b>';
-      } else if (perm === 'granted') {
-        statusLine = '<b style="color:var(--green)">已允许通知</b>';
-      } else if (perm === 'denied') {
-        statusLine = '<b style="color:var(--red)">通知已被拒绝</b>（请在浏览器/系统设置里重新允许）';
-      } else {
-        statusLine = '<b style="color:var(--muted)">尚未授权通知</b>';
-      }
-      const btnLabel = perm === 'granted' ? '发送测试提醒' : '允许通知提醒';
-      sec.innerHTML = `
-        <div class="section-title" style="margin-bottom:10px">周期账单提醒</div>
-        <div class="card" style="margin-bottom:12px">
-          <div style="font-size:14px;line-height:1.6">
-            周期账单到期时，弹通知提醒你（如房租、订阅）。<br>
-            <span style="color:var(--muted);font-size:12.5px">打开 App 时自动检查到期并提醒。不联网。</span>
-          </div>
-          <div style="margin-top:10px;font-size:13px">当前状态：${statusLine}</div>
-          <button class="btn btn-primary btn-block" id="recNotifBtn" style="margin-top:10px" ${(!webNotifSupported()) ? 'disabled' : ''}>${btnLabel}</button>
-        </div>`;
-      const btn = document.getElementById('recNotifBtn');
-      if (btn) btn.addEventListener('click', async () => {
-        if (webNotifPermission() !== 'granted') {
-          const r = await requestWebNotifPermission();
-          if (r === 'granted') { toast('已允许通知'); fillRecurringNotifySection(); }
-          else { toast('未获得通知权限，请在设置里允许'); }
-        } else {
-          const n = checkRecurringWebNotify({ force: true });
-          if (n > 0) toast('已发送提醒（共' + n + '笔到期）');
-          else {
-            // 没有到期账单也弹一条测试通知
-            try {
-              if (navigator.serviceWorker && navigator.serviceWorker.ready) {
-                navigator.serviceWorker.ready.then(reg => reg.showNotification('周期提醒测试', { body: '通知工作正常', tag: 'test', icon: 'assets/icons/icon-192.png' }));
-              } else if (webNotifSupported()) {
-                new Notification('周期提醒测试', { body: '通知工作正常', icon: 'assets/icons/icon-192.png' });
-              }
-              toast('已发送测试通知');
-            } catch (e) { toast('通知失败：' + e.message); }
-          }
-        }
-      });
-    }
-  }
-  fillRecurringNotifySection();
-  // 存储用量提示
-  (function fillStorageInfo(){
-    try {
-      const bytes = new Blob([JSON.stringify(db)]).size;
-      const kb = bytes / 1024;
-      const txN = (db.transactions || []).length;
-      const quotaKB = 5120; // localStorage 常见上限约 5MB
-      const pct = Math.min(100, kb / quotaKB * 100);
-      const warn = pct >= 80 ? 'color:var(--red)' : (pct >= 50 ? 'color:var(--gold)' : 'color:var(--muted)');
-      const el = document.getElementById('storageInfo');
-      const isAndroid = (typeof NativeBridge !== 'undefined');
-      const locHtml = isAndroid
-        ? `存放位置：本机 App 私有空间 <b style="word-break:break-all">/data/data/com.kern.moneybook/</b>（系统安全保护，普通方式/文件管理器打不开，需 root 才能查看）。<br>
-           想让数据"看得见、拿得走"：点下面「导出数据备份」，会存成 JSON 文件到手机的 <b>下载/Download</b> 文件夹，可直接拷到电脑。`
-        : `存放位置：本机浏览器 localStorage（key: <b>moneybook.v1</b>），不存在普通文件夹里。<br>
-           想备份：点下面「导出数据备份」，会下载成 JSON 文件到你电脑/手机的下载目录。`;
-      if (el) el.innerHTML =
-        `已用本地存储约 <b>${kb < 1 ? bytes + ' B' : kb.toFixed(1) + ' KB'}</b>（约 ${pct.toFixed(1)}% / 5MB）<br>` +
-        `当前共 <b>${txN}</b> 笔交易。${txN > 3000 ? '<br><span style="color:var(--gold)">记录较多，建议导出备份并考虑只保留近 2 年数据</span>' : ''}` +
-        `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted);line-height:1.7">${locHtml}</div>` +
-        `<span style="${warn}">${pct >= 80 ? '存储接近上限，请尽快导出备份！' : '数据不会自动上传服务器，换设备请用导出/导入迁移。'}</span>`;
-    } catch(e) {}
-  })();
   document.getElementById('importBtn').addEventListener('click', () => {
-    // 安卓原生：用系统文件选择器选任意文件（可直接在手机文件管理/微信里选的 .json/.zip）
     if (isNativeApp() && NativeBridge.pickBackupFile) {
       try { NativeBridge.pickBackupFile(); } catch (err) { document.getElementById('importFile').click(); }
       return;
     }
     document.getElementById('importFile').click();
   });
-
-  // 统一处理「读到的备份文本」：解析 + 预览 + 合并/覆盖
-  function handleImportedText(text, fileName) {
-    let imported;
-    try {
-      imported = normalizeImported(JSON.parse(text));
-    } catch (err) {
-      toast('导入失败：' + err.message);
-      return;
-    }
-    const sum = dbSummary(imported);
-    const inLedgerName = imported.ledgers && imported.ledgers[0] ? imported.ledgers[0].name : '账本';
-    openModal(`
-      <div class="modal-head"><span class="modal-title">导入账本备份</span><button class="modal-close" data-close>×</button></div>
-      <div class="card" style="margin-bottom:12px">
-        <div style="font-size:14px;line-height:1.8">
-          文件：<b style="word-break:break-all">${escapeHtml(fileName || '')}</b><br>
-          账本：<b>${escapeHtml(inLedgerName)}</b> · 交易 <b>${sum.transactions}</b> 笔<br>
-          <span style="color:var(--muted);font-size:12.5px">生活费周期 ${sum.allowancePeriods} · 攒钱目标 ${sum.savingsGoals} · 周期账单 ${sum.recurring}</span>
-        </div>
-      </div>
-      <div style="font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:12px">
-        <b style="color:var(--text)">合并</b>：把文件里的这个账本作为一个新账本加进来（推荐，不会动现有账本）。<br>
-        <b style="color:var(--red)">覆盖</b>：用文件内容替换<b>当前账本</b>的数据（其他账本不受影响）。
-      </div>
-      <div class="row">
-        <button class="btn btn-ghost" id="importMergeBtn">合并为新增账本</button>
-        <button class="btn btn-danger" id="importReplaceBtn">覆盖当前账本</button>
-      </div>
-    `);
-    document.getElementById('importMergeBtn').addEventListener('click', () => {
-      const r = mergeDB(imported);
-      save(); closeModal(); switchTab('home');
-      toast(`已合并：+${r.added.ledgers} 账本 / +${r.added.transactions} 笔`);
-    });
-    document.getElementById('importReplaceBtn').addEventListener('click', () => {
-      confirmModal({
-        title: '覆盖当前账本',
-        message: '用备份替换「当前账本」的全部数据？当前账本原有记录会被清掉（其他账本不受影响），且不可恢复。',
-        okText: '覆盖',
-        danger: true,
-        onOk: () => { replaceCurrentLedger(imported); save(); closeModal(); switchTab('home'); toast('已覆盖导入'); }
-      });
-    });
-  }
-  // 暴露给原生：原生读文件后回调 window.onNativeBackupText(text, name)
   window.onNativeBackupText = handleImportedText;
-
-  // 网页/安卓回退：<input type=file> 读取
   document.getElementById('importFile').addEventListener('change', (e) => {
     const f = e.target.files[0];
     if (!f) return;
@@ -1981,7 +2890,6 @@ function openSettings() {
   document.getElementById('clearBtn').addEventListener('click', () => {
     const led = db.ledgers.find(l => l.id === db.currentLedger);
     const ledName = led ? led.name : '当前账本';
-    // 需要手动输入「确认删除」才真正执行
     openModal(`
       <div class="modal-head"><span class="modal-title">清空当前账本</span><button class="modal-close" data-close>×</button></div>
       <div style="font-size:14px;line-height:1.7;color:var(--text);margin:6px 0 12px">
@@ -2014,38 +2922,93 @@ function openSettings() {
       if (e.key === 'Enter') { e.preventDefault(); document.getElementById('__clearOk').click(); }
     });
   });
-  // AI 设置保存
-  const saveAI = () => {
-    const k = (document.getElementById('aiKeyInput').value || '').trim();
-    const m = document.getElementById('aiModelInput').value;
-    setAIKey(k);
-    setAIModel(m);
-    toast(k ? 'AI 设置已保存' : '已清空 Key');
-  };
-  document.getElementById('aiKeyInput').addEventListener('change', saveAI);
-  document.getElementById('aiModelInput').addEventListener('change', saveAI);
-  // 自动识别可用模型：拿 Key 调 /models 列表
-  const fetchModelsBtn = document.getElementById('aiFetchModelsBtn');
-  if (fetchModelsBtn) fetchModelsBtn.addEventListener('click', async () => {
-    const k = (document.getElementById('aiKeyInput').value || '').trim() || getAIKey();
-    const hint = document.getElementById('aiModelHint');
-    if (!k) { if (hint) hint.textContent = '请先填写 API Key'; return; }
-    if (hint) hint.textContent = '正在识别…';
-    fetchModelsBtn.disabled = true;
-    try {
-      const list = await fetchDeepSeekModels(k);
-      const sel = document.getElementById('aiModelInput');
-      if (!list.length) { if (hint) hint.textContent = '未获取到模型列表，可继续手动选择'; return; }
-      const cur = sel.value;
-      sel.innerHTML = list.map(id => `<option value="${escapeHtml(id)}" ${id === cur ? 'selected' : ''}>${escapeHtml(id)}</option>`).join('');
-      // 若当前选的不在列表里，选第一个
-      if (!list.includes(cur)) { sel.value = list[0]; }
-      setAIModel(sel.value);
-      if (hint) hint.textContent = '已识别到 ' + list.length + ' 个可用模型：' + list.join('、');
-    } catch (e) {
-      if (hint) hint.textContent = '识别失败：' + (e.message || e);
-    } finally { fetchModelsBtn.disabled = false; }
+}
+
+/* 存储用量提示 */
+function fillStorageInfo() {
+  try {
+    const bytes = new Blob([JSON.stringify(db)]).size;
+    const kb = bytes / 1024;
+    const txN = (db.transactions || []).length;
+    const quotaKB = 5120;
+    const pct = Math.min(100, kb / quotaKB * 100);
+    const warn = pct >= 80 ? 'color:var(--red)' : (pct >= 50 ? 'color:var(--gold)' : 'color:var(--muted)');
+    const el = document.getElementById('storageInfo');
+    if (!el) return;
+    const isAndroid = (typeof NativeBridge !== 'undefined');
+    const locHtml = isAndroid
+      ? `存放位置：本机 App 私有空间 <b style="word-break:break-all">/data/data/com.kern.moneybook/</b>（系统安全保护，普通方式/文件管理器打不开，需 root 才能查看）。<br>
+         想让数据"看得见、拿得走"：点下面「导出数据备份」，会存成 JSON 文件到手机的 <b>下载/Download</b> 文件夹，可直接拷到电脑。`
+      : `存放位置：本机浏览器 localStorage（key: <b>moneybook.v1</b>），不存在普通文件夹里。<br>
+         想备份：点下面「导出数据备份」，会下载成 JSON 文件到你电脑/手机的下载目录。`;
+    el.innerHTML =
+      `已用本地存储约 <b>${kb < 1 ? bytes + ' B' : kb.toFixed(1) + ' KB'}</b>（约 ${pct.toFixed(1)}% / 5MB）<br>` +
+      `当前共 <b>${txN}</b> 笔交易。${txN > 3000 ? '<br><span style="color:var(--gold)">记录较多，建议导出备份并考虑只保留近 2 年数据</span>' : ''}` +
+      `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12.5px;color:var(--muted);line-height:1.7">${locHtml}</div>` +
+      `<span style="${warn}">${pct >= 80 ? '存储接近上限，请尽快导出备份！' : '数据不会自动上传服务器，换设备请用导出/导入迁移。'}</span>`;
+  } catch (e) {}
+}
+
+/* 统一处理「读到的备份文本」：解析 + 预览 + 合并/覆盖（顶层，供原生/网页共用） */
+function handleImportedText(text, fileName) {
+  let imported;
+  try {
+    imported = normalizeImported(JSON.parse(text));
+  } catch (err) {
+    toast('导入失败：' + err.message);
+    return;
+  }
+  const sum = dbSummary(imported);
+  const inLedgerName = imported.ledgers && imported.ledgers[0] ? imported.ledgers[0].name : '账本';
+  openModal(`
+    <div class="modal-head"><span class="modal-title">导入账本备份</span><button class="modal-close" data-close>×</button></div>
+    <div class="card" style="margin-bottom:12px">
+      <div style="font-size:14px;line-height:1.8">
+        文件：<b style="word-break:break-all">${escapeHtml(fileName || '')}</b><br>
+        账本：<b>${escapeHtml(inLedgerName)}</b> · 交易 <b>${sum.transactions}</b> 笔<br>
+        <span style="color:var(--muted);font-size:12.5px">生活费周期 ${sum.allowancePeriods} · 攒钱目标 ${sum.savingsGoals} · 周期账单 ${sum.recurring} · 好物账 ${sum.assets} · 账户 ${sum.accounts}</span>
+      </div>
+    </div>
+    <div style="font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:12px">
+      <b style="color:var(--text)">合并</b>：把文件里的这个账本作为一个新账本加进来（推荐，不会动现有账本）。<br>
+      <b style="color:var(--red)">覆盖</b>：用文件内容替换<b>当前账本</b>的数据（其他账本不受影响）。
+    </div>
+    <div class="row">
+      <button class="btn btn-ghost" id="importMergeBtn">合并为新增账本</button>
+      <button class="btn btn-danger" id="importReplaceBtn">覆盖当前账本</button>
+    </div>
+  `);
+  document.getElementById('importMergeBtn').addEventListener('click', () => {
+    const r = mergeDB(imported);
+    save(); closeModal(); switchTab('home');
+    toast(`已合并：+${r.added.ledgers} 账本 / +${r.added.transactions} 笔`);
   });
+  document.getElementById('importReplaceBtn').addEventListener('click', () => {
+    confirmModal({
+      title: '覆盖当前账本',
+      message: '用备份替换「当前账本」的全部数据？当前账本原有记录会被清掉（其他账本不受影响），且不可恢复。',
+      okText: '覆盖',
+      danger: true,
+      onOk: () => { replaceCurrentLedger(imported); save(); closeModal(); switchTab('home'); toast('已覆盖导入'); }
+    });
+  });
+}
+window.onNativeBackupText = handleImportedText;
+
+/* 子页：关于 App */
+function settingsAboutPage() {
+  settingsShell('关于 App', `
+    <div class="card" style="text-align:center;padding:26px 18px">
+      <img src="assets/icons/icon-192.png" alt="记账本" style="width:64px;height:64px;border-radius:16px;object-fit:cover;box-shadow:0 4px 14px rgba(0,0,0,.12)" />
+      <div style="font-size:20px;font-weight:800;margin-top:10px">记账本</div>
+      <div style="font-size:12.5px;color:var(--muted);margin-top:4px">版本 ${APP_VERSION}</div>
+      <div style="font-size:13.5px;color:var(--text);line-height:1.85;margin-top:16px;text-align:left">
+        一款简洁的手机记账工具：支持多账本、预算、生活费周期、周期账单、收支统计与好物账（日均成本）。<br>
+        所有数据只保存在你本机，私密安全，不上传服务器。
+      </div>
+    </div>
+    <div class="settings-note" style="text-align:center">隐私优先 · 本地存储 · 零上传</div>
+  `);
 }
 
 /* ===================== AI 记账（DeepSeek 对话） ===================== */
@@ -2594,14 +3557,15 @@ function openAIChat() {
 /* ===================== 初始化 ===================== */
 function init() {
   document.getElementById('ledgerBtn').addEventListener('click', openLedgerPicker);
-  document.getElementById('settingsBtn').addEventListener('click', openSettings);
+  const settingsBtn = document.getElementById('settingsBtn');
+  if (settingsBtn) settingsBtn.addEventListener('click', openSettings);
   document.getElementById('addBtn').addEventListener('click', () => openAddTx());
   const aiBtn = document.getElementById('aiBtn');
   if (aiBtn) aiBtn.addEventListener('click', openAIChat);
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
   // 周期账单到期检查（首页提示）
-  switchTab('home');
+  switchTab(location.hash === '#me' ? 'me' : 'home');
 
   // PWA 安装
   let deferredPrompt = null;
@@ -2626,7 +3590,7 @@ function init() {
   // Service Worker
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register("sw.js?v=24").catch(err => console.warn('SW register failed', err));
+      navigator.serviceWorker.register("sw.js?v=55").catch(err => console.warn('SW register failed', err));
     });
   }
 
@@ -2667,3 +3631,4 @@ function setupMobileViewport() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+
