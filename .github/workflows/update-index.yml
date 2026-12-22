@@ -1,0 +1,51 @@
+name: Android update index
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/update-index.yml']
+  release:
+    types: [published, edited, unpublished, deleted]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: write
+concurrency:
+  group: android-update-index
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'ppt0919/money-book'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror public Android releases to the fallback feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          gh api --paginate --slurp "$api/releases?per_page=100" > pages.json
+          jq -e '
+            [ .[][] | select(.draft == false and .prerelease == false)
+              | {tag_name, body: (.body // ""), assets: [.assets[] | select(.state == "uploaded") | {name}]}
+            ] as $all |
+            [ $all[] | select(.tag_name | test("^v?[0-9]+(\\.[0-9]+)+$"))
+              | select(any(.assets[]; .name | test("\\.apk$"; "i")))
+              | .body |= .[0:1500]
+            ] | max_by(.tag_name | ltrimstr("v") | split(".") | map(tonumber)) as $native |
+            [ $all[] | select(.tag_name | test("^web-[0-9]+$"))
+              | select(any(.assets[]; .name == "web.zip"))
+              | select(.body | test("(?m)^moneybook-[0-9.]+:"))
+            ] | group_by(.body | capture("(?m)^moneybook-(?<version>[0-9.]+):").version)
+              | map(max_by(.tag_name | ltrimstr("web-") | tonumber)) as $web |
+            {format:1, app:"com.kern.moneybook", target:"android", releases: ([$native | values] + $web)}
+          ' pages.json > android.json
+          branch=codex/updates
+          path="$api/contents/android.json"
+          gh api "$path?ref=codex%2Fupdates" > current.json
+          jq -r '.content' current.json | base64 --decode > current-feed.json
+          if cmp -s current-feed.json android.json; then exit 0; fi
+          gh api --method PUT "$path" -f branch="$branch" -f sha="$(jq -er .sha current.json)" \
+            -f message="Sync public Android releases" -f content="$(base64 -w0 android.json)" --silent
