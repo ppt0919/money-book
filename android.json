@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "app": "com.kern.moneybook",
+  "target": "android",
+  "releases": [
+    {
+      "tag_name": "v0.02",
+      "body": "多期生活费、攒钱明细、账户对账、转账和微信账单导入。",
+      "assets": [
+        {
+          "name": "MoneyBook-v0.02.apk"
+        }
+      ]
+    }
+  ]
+}
