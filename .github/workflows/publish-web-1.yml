@@ -1,0 +1,32 @@
+name: Publish signed Android resource web-1
+on:
+  push:
+    branches: [codex/resource-web-1]
+    paths: ['bundle/web.zip']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'ppt0919/money-book'
+    runs-on: ubuntu-latest
+    environment: publish
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: bundle
+      - name: Verify and publish web-1 for Android v0.03
+        working-directory: bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "7399baa97f3eba4a2a8388cad08a523682f7319061b05467b416a6b3f17cd852  web.zip" | sha256sum -c -
+          gh release create web-1 web.zip --target "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --latest=false --title '小鳄有余 v0.03 · 资源更新 1' --notes-file description.md
+  index:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-index.yml
