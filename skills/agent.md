@@ -1,195 +1,307 @@
-# AGENT.md — 记账本（MoneyBook）项目开发指南
+---
+aliases:
+  - 小鳄有余 · 开发指南
+  - MoneyBook 开发指南
+tags:
+  - moneybook
+  - moneybook/guide
+project: MoneyBook
+baseline: "v0.04"
+updated: 2026-12-26
+---
 
-> 本文件给"接手的 AI Agent / 开发者"看：项目是什么、代码在哪、怎么改、怎么测、怎么打包发布、有哪些坑。**动手前先读完这一页。**
+# 小鳄有余 · 开发指南
+
+**开发指南** · [[live|进行中与待办]] · [[compete|已实现功能]]
+
+> [!important] 开发约定
+> 共享前端只改 `01-web/`。保留历史账单和旧 JSON 兼容性。未经用户明确要求不打包，小改动不升版本号。
+
+[[#1. 项目现状与已确认方向|项目方向]] · [[#2. 目录结构|目录]] · [[#3. 本机环境与历史工具路径|环境]] · [[#4. 开发与测试|开发测试]] · [[#5. 数据结构与备份|数据结构]] · [[#6. 关键机制速查|机制速查]] · [[#7. 安卓发版|安卓发版]] · [[#8. 常见问题|常见问题]]
+
+## 接手与维护
+
+项目文档统一放在 `skills/`。先读本指南了解产品方向、数据兼容和构建约定，再按任务查阅以下两份清单。
+
+| 文档 | 用途 | 何时更新 |
+|---|---|---|
+| [live.md · 进行中与待办](live.md) | 记录未完成需求、已知问题、待验收改动与验收标准。 | 新增需求、发现问题或进度发生变化时。 |
+| [compete.md · 已实现功能](compete.md) | 记录已实现的行为、适用平台、代码入口和验证范围。 | 功能完成或行为发生变化时。 |
+
+### 清单维护
+
+1. 部分完成时，把已验证的部分写入 [[compete|已实现功能]]，其余工作保留在 [[live|进行中与待办]]。
+2. 完成并验收后，移除对应待办并注明版本和验证范围。未发布的功能标明「未发布」。
+3. 计划、临时原型和未执行的测试不能列为已交付成果。架构决策和长期约定在本指南维护。
 
 ---
 
-## 1. 项目是什么
+## 1. 项目现状与已确认方向
 
-一个**纯本地、隐私优先**的手机记账 App。
-- 形态：**安卓 App**（WebView 壳，加载本地打包的前端）+ 可安装 **PWA**（浏览器）。
-- 数据：全部存本机（安卓 WebView 的 localStorage / 浏览器 localStorage），**不上传任何服务器**。
-- 体积：前端零依赖、单文件 `app.js`（约 2600 行）。
-- 当前版本：**v0.01**（`versionCode 5`，包名 `com.kern.moneybook`）。
+小鳄有余（MoneyBook）面向个人和大学生，帮助用户快速记账、管理生活费、看懂支出并攒下存款。无需注册，账本保存在本机，核心功能离线可用。
 
----
+**Android v0.04**，正式包名 `com.kern.moneybook`，`versionCode 9`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
-## 2. 目录结构（先认清这些路径）
+> [!success] 2026-12-22 · 安卓版本清单已部署
+> `main` 的 [同步工作流](../.github/workflows/update-index.yml) 维护 `codex/updates` 分支根目录的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。首次运行成功，详见 [[compete#更新部署]]。该分支只承载更新清单，开发仍使用 `main`。旧 APK 需先手动覆盖升级到含更新入口的客户端。
 
-```
-money-book-app/
-├── 01-web/                     # ★ 前端主战场（改功能基本都在这里）
-│   ├── index.html              # 单页外壳：4 个 tab + 各种弹窗容器
-│   ├── css/app.css             # 全部样式（含 light/dark 双主题变量）
-│   ├── js/app.js               # ★★ 全部应用逻辑（记账/预算/生活费/AI/备份/主题）
-│   ├── sw.js                   # Service Worker（离线缓存，网络优先策略）
-│   ├── manifest.webmanifest    # PWA 清单
-│   └── assets/icons/           # 图标（icon-1024/512/192、apple-touch、favicon）
-│
-├── 02-android/                 # 安卓 Gradle 工程
-│   ├── app/build.gradle        # ★ 版本号/签名/依赖在这里
-│   ├── build.gradle · settings.gradle · gradle.properties
-│   ├── keystore/moneybook.keystore   # 签名文件（★ 不入库，见 .gitignore）
-│   └── app/src/main/
-│       ├── AndroidManifest.xml
-│       ├── assets/             # 由 01-web 构建时自动同步（不用手改）
-│       ├── java/com/kern/moneybook/
-│       │   ├── MainActivity.java            # WebView 壳 + JS 桥 NativeBridge
-│       │   ├── WeChatPayListenerService.java# 微信支付通知监听
-│       │   └── RecurringReminder.java       # 周期账单到期提醒（AlarmManager）
-│       └── res/                # values(主题/字符串) + mipmap(图标)
-│
-├── 03-backend-gateway/         # 可选：微信/AI 网关对接层（Node.js）
-│   ├── ai-core.js              # 无 DOM 的 AI 记账核心（可复用）
-│   ├── server.js               # HTTP: POST /api/message、GET /api/health
-│   ├── wechaty-bridge.js       # wechaty 接入示例
-│   └── demo-offline.js
-│
-├── 04-scripts/build-apk.sh     # ★ 一键打包脚本
-├── 05-apk/                     # 构建产物（记账本-v0.01.apk）
-├── 06-docs/                    # 安卓更新说明
-├── 07-design/                  # 设计稿 / 预览图（Pillow 绘制的 PNG）
-│
-├── skills/                     # Agent 文档（本目录）
-│   └── agent.md                # ★ 本文件：上层总文档（开发指南，给接手的人/AI）
-│
-└── state/                      # 项目状态文档（由该目录管理）
-    ├── compete.md              # 已完成功能清单
-    └── active.md               # 未完成 / 进行中 / 待办
-```
+> [!info] Android v0.04 · 正式发布
+> [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.04)，内置资源版本 0。v0.03（7、8）是历史测试包，web-1 仅适用于 v0.03。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
+> [[compete#v0.04 变更与验证|本轮验证]] · [[live|待验收]] · [[#本地预览|Mac 预览]]
 
-**改代码时记住别改错地方**：安卓 `assets/` 里的是**副本**，真正源头是 `01-web/`。打包脚本会把 `01-web/` 覆盖同步到 `02-android/app/src/main/assets/`。**永远只改 `01-web/`。**
+### 1.1 产品方向
+
+- 首页突出今日已花、今日还能花、本期生活费余额。正常启动进入首页，快捷入口直达记账。记账时按账本和收支类型带出上次成功保存的分类、账户与渠道，直接输金额即可保存。支出只显示 **餐饮、购物、其他**。保留历史分类 ID 和原始流水，统计按映射归类。微信、支付宝是支付渠道，实际扣款账户单独记录。
+- 生活费到账日期不固定。按实际周期和储蓄目标计算可花金额，每天把结余或超支均摊到本期剩余天数。用户示例为每月约 2,000 元、目标存 300 元，预留后可花 1,700 元。金额和周期可调，预留与实际存入分开计算。取出存款前需确认。
+- **界面和方向**。显示名称保留「小鳄有余」。使用 v0.02 的简洁版界面，移除小鳄鱼插画与贴纸。悬浮窗、截屏和 OCR 已删除，不恢复支付通知监听。保留微信账单导入和周期提醒。
+- **记账规则**。见 [[compete#日常使用流程]]。停用账户保留余额与历史，新增流水时隐藏。确认提前到账后才调整上期截止日。删除周期或目标只解除关联，真实流水保留。撤销单笔存取同时撤销其对应的内部转账。
+- **安卓验收**。用户已确认 v0.03 升级、自动检查、下载更新和草稿保存正常。原生异常回退和 v0.04 真机验收待做，详见 [[compete#安卓真机反馈]]。
+
+### 1.2 目标架构与职责
+
+用户选定 **Monorepo + Capacitor + SQLite + CI/CD + 开发实时刷新 + 可控资源更新**。保留现有单仓库和 Web 前端，分步迁移，避免同时维护多套业务规则。
+
+| 层次 | 维护范围 |
+|---|---|
+| 共享界面与业务 | 从 `01-web/js/app.js` 逐步拆出页面和业务模块。交易、账户、分类、统计、生活费、储蓄和 JSON 兼容逻辑只维护一份。 |
+| 平台适配 | 通过统一接口访问存储、文件、通知、权限和快捷入口。集中检测能力，迁移期封装现有 `NativeBridge`。Capacitor 提供 Android、iOS 容器和插件，专属能力留在各自原生工程。 |
+| 本地数据 | 移动端采用 SQLite，Web 采用 IndexedDB。共用读写接口与数据语义。开发版、正式版使用独立数据目录，资源包与账本分离。 |
+| 构建与发布 | 同一提交生成各端所需资源。分别记录应用版本、原生构建号、资源版本和数据库版本。同步前端文件由构建流程完成。 |
+
+### 1.3 保存与更新原则
+
+- 输入自动保留草稿。下滑记账页标题栏、回车或点击保存时正式入账。等待写入成功后才更新余额并清理草稿。每日快照保留最近 7 个备份日，可预览后按账本恢复。详见 [[compete#数据、导入与自动化|数据与恢复]]。
+- **正式版采用 D 方案（混合更新），支持自动检查更新。** 自动检查与自动下载分别控制，始终保留手动检查。兼容的小更新可静默应用，大版本或原生升级须提示用户确认。涉及数据库迁移时先备份，备份失败则暂停迁移。断网仍可记账，更新和回退不能覆盖账本。验收细节见 [[live#混合更新与自动检查|混合更新与自动检查]]。
+- **开发与发布**。开发版实时刷新，CI 自动测试，资源发布与原生打包分开。沿用第 4 节的打包和版本约定。
 
 ---
 
-## 3. 环境 & 工具路径（本机固定）
+## 2. 目录结构
+
+> [!warning] 前端源文件
+> 只修改 `01-web/` 中的共享前端。`npm run sync` 生成 `dist/` 并同步到各端的 `public/`。旧安卓前端副本不参与新构建。原生功能在对应平台工程维护。
+
+> [!example]- 展开项目目录
+>
+> ```text
+> money-book-app/
+> ├── 01-web/                     # ★ 前端主战场（改功能基本都在这里）
+> │   ├── index.html              # 单页外壳与五个底部入口
+> │   ├── css/app.css             # 基础样式和双主题变量
+> │   ├── js/entry.js · core.js   # 草稿、快速录入、分类、流水、每日额度
+> │   ├── js/plan.js              # 生活费关联收入与目标转账
+> │   ├── js/backup.js · storage.js # 导入、恢复与存储驱动
+> │   ├── js/platform.js · updates.js # 平台能力与更新
+> │   ├── js/app.js               # ★★ 主要应用逻辑（记账/预算/生活费/AI/备份/主题）
+> │   ├── sw.js                   # Service Worker（版本化离线缓存）
+> │   ├── manifest.webmanifest    # PWA 清单
+> │   └── assets/icons/           # 图标（icon-1024/512/192、apple-touch、favicon）
+> │
+> ├── 02-android/                 # 安卓 Gradle 工程
+> │   ├── app/build.gradle        # ★ 版本号/签名/依赖在这里
+> │   ├── build.gradle · settings.gradle · gradle.properties
+> │   ├── keystore/moneybook.keystore   # 签名文件（★ 不入库，见 .gitignore）
+> │   └── app/src/main/
+> │       ├── AndroidManifest.xml
+> │       ├── assets/             # 由 01-web 构建时自动同步（不用手改）
+> │       ├── java/com/kern/moneybook/
+> │       │   ├── MainActivity.java            # WebView 壳 + JS 桥 NativeBridge
+> │       │   ├── BookStorage.java         # SQLite 事务
+> │       │   └── RecurringReminder.java       # 周期账单到期提醒（AlarmManager）
+> │       └── res/                # values(主题/字符串) + mipmap(图标)
+> │
+> ├── 03-backend-gateway/         # 可选：微信/AI 网关对接层（Node.js）
+> │   ├── ai-core.js              # 无 DOM 的 AI 记账核心（可复用）
+> │   ├── server.js               # HTTP: POST /api/message、GET /api/health
+> │   ├── wechaty-bridge.js       # wechaty 接入示例
+> │   └── demo-offline.js
+> │
+> ├── 04-scripts/build-apk.sh     # ★ 一键打包脚本
+> ├── 05-apk/                     # 安卓历史构建产物
+> ├── 06-docs/                    # 安卓更新说明
+> │
+> ├── 08-ios/                     # Capacitor、SPM 和 SQLite 桥
+> ├── tests/                      # 浏览器、临时 SQLite、性能和更新测试
+> ├── .github/workflows/          # 检查、原生构建和资源发布
+> └── skills/                     # 项目指南与状态清单
+>     ├── agent.md                # 开发指南、架构决策和维护约定
+>     ├── live.md                 # 进行中、待验收、已知问题与待办
+>     └── compete.md              # 已实现功能与验证范围
+> ```
+
+---
+
+## 3. 本机环境与历史工具路径
 
 | 用途 | 路径 |
 |---|---|
-| Node | `/Users/kernsky/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node` |
-| Python(Pillow) | `/Users/kernsky/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3` |
-| JDK17 | `/tmp/android-build/jdk/Contents/Home` |
-| Android SDK | `/tmp/android-build/sdk`（build-tools 34.0.0 / platforms android-35） |
-| Gradle 8.2 | `/tmp/android-build/gradle-8.2/bin/gradle` |
-| 签名 keystore | `02-android/keystore/moneybook.keystore`（alias=moneybook, pwd=moneybook123） |
+| Node / npm | 建议 Node 24，临时 SQLite 测试需支持 `node:sqlite`。本机使用 ChatGPT 内置 Node 和 `.tools/npm/bin` |
+| Android | `.tools/jdk/Contents/Home`、`.tools/sdk`、`.tools/gradle-8.11.1/bin/gradle` |
+| 签名 | `02-android/keystore/moneybook.keystore`。密码只从环境读取 |
+| iOS | `08-ios/App/App.xcodeproj`，SPM，模拟器编译目标 iOS 15+ |
 
-> 环境很"裸"：**无 Xcode**（做不了 iOS 原生）、**无浏览器自动化**（无法真实截图网页，视觉验证用 Pillow 直接画 PNG）。
+## 4. 开发与测试
 
----
+### 本地预览
 
-## 4. 怎么开发 / 怎么测
+macOS 双击 [启动小鳄有余.command](../启动小鳄有余.command)，或运行 `node 04-scripts/dev.mjs --preview`。打开 [本地预览](http://127.0.0.1:8890/)。此地址只绑定本机，重复使用同一浏览器和地址才能读到之前的账本。
 
-### 本地跑网页
+实时刷新用 `npm run dev`，默认 `127.0.0.1:5173`。安卓 USB 调试可用 `adb reverse tcp:5173 tcp:5173` 后在手机浏览器打开同一地址。开发站点独立于 8890 和正式包，不接入正式账本。不要用 `__demo.html` 操作真实数据。
+
+### 逻辑测试
+
 ```bash
-cd 01-web
-python3 -m http.server 8890 --bind 127.0.0.1
-# 打开 http://127.0.0.1:8890/
+# 本机 npm 和 JDK 未加入 PATH 时
+export PATH="$PWD/.tools/npm/bin:/Applications/ChatGPT.app/Contents/Resources:$PATH"
+export JAVA_HOME="$PWD/.tools/jdk/Contents/Home"
+export ANDROID_HOME="$PWD/.tools/sdk"
+export GRADLE_USER_HOME="$PWD/.tools/gradle"
+unset ANDROID_SDK_HOME
+# 首次拉取依赖用 npm ci
+npm test
+npm run bench  # 可选，隔离浏览器性能对比
+npm run sync
+.tools/gradle-8.11.1/bin/gradle -p 02-android :app:compileDebugJavaWithJavac :app:processReleaseManifest :app:mergeDebugAssets
 ```
 
-### 逻辑测试（重要：改完必须跑）
-测试脚本在 `/tmp/test_*.js`，是 Node + DOM/localStorage 打桩的纯逻辑测试。
-**多数脚本用 `require('app.js')` 或 `readFileSync('app.js')` 读相对路径，必须在 `01-web/js/` 目录里跑**，或把路径 sed 成新位置：
-```bash
-cd 01-web/js
-NODE=/Users/kernsky/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/node/bin/node
-$NODE /tmp/test_manual.js        # 手动记账/键盘/算式/注入拦截
-$NODE /tmp/test_ai2.js           # AI 解析/本地兜底/离线不 fetch
-$NODE /tmp/test_stats.js         # 统计/日均
-$NODE /tmp/test_allow.js         # 生活费周期
-$NODE /tmp/test_prompt_modal.js  # 应用内弹层
-$NODE /tmp/test_ledger_scope.js  # 单账本导出/导入/清空
-```
-每个脚本输出 `ALL PASS (n)` 即通过；有 `FAILURES` 必须查。
-> 注意：有些**老测试是 v22 时代的**（如 `test_backup.js` 假设 `buildBackup().data===db`、文件名无账本名），单账本改造后这些断言会"红"——那是测试过期，不是代码 bug。
+`npm test` 在独立浏览器上下文中运行，包含单账本 JSON 断言、模拟桥和离线缓存。临时 SQLite 和浏览器测试使用虚构数据。原生启动、系统权限和升级保留数据单独验收。Linux 环境用 `CHROME_PATH` 指定 Chrome。
 
-### 改完 → 打包 APK
+### Android 打包
+
+> [!danger] 仅在用户明确要求打包时执行
+> 脚本自动递增 `versionCode`。只在阶段功能完成或发布时升版本，避免每次小改都升版本号。
+
 ```bash
 # 在 money-book-app/ 目录
-export JAVA_HOME=/tmp/android-build/jdk/Contents/Home
-export ANDROID_HOME=/tmp/android-build/sdk
-./04-scripts/build-apk.sh 0.01       # 版本名 0.01，versionCode 自动 +1
+export JAVA_HOME="$PWD/.tools/jdk/Contents/Home"
+export ANDROID_HOME="$PWD/.tools/sdk"
+./04-scripts/build-apk.sh "${VERSION_NAME:?请先设置目标版本名}"  # versionCode 自动 +1
 ```
-脚本会：同步 assets → 打包 → apksigner/aapt2 校验 → 输出到 `05-apk/`。
 
-**⚠️ 硬约束（用户明确要求）**：
-- **用户没说"打包"就不要打包**（"先不要打包，等我让你打包你再打包"）。
-- **不要每次小改就升版本号**（"不要这么频繁修改"）——只在阶段功能完成/发布时升一次。
+发版前在源码同步 `APP_VERSION`，设置 `MONEYBOOK_STORE_PASSWORD` 和必要的 `MONEYBOOK_KEY_PASSWORD`。脚本同步共享前端，传入 `-PsplitAbis=true` 生成四个独立、可直接安装的 APK。脚本逐个检查证书指纹、包名、版本、原生库架构（若有）与共享脚本，全部通过后将 APK 和 `SHA256SUMS` 输出到 `05-apk/v<版本名>-<构建号>/`。同一批 APK 共用一个构建号。不含原生库时四个文件内容可能相同，仍按四种架构分别输出。开发调试默认生成单包。详见 [[compete#安卓分架构打包]]。
 
 ---
 
-## 5. 数据结构（localStorage key = `moneybook.v1`）
+## 5. 数据结构与备份
+
+### 主账本
+
+`BookStore` 为统一入口。`moneybook.v1` 是旧版 localStorage 迁移来源，首次导入前先备份，逐条回读校验。Android 通过旧文件来源下的空白迁移页读取历史键。草稿按账本和操作分开，偏好与密钥不进入账本快照。
 
 ```js
 // defaultDB()
 {
   version: 1,
   currentLedger: "<ledgerId>",
-  ledgers: [{ id, name, createdAt }],
-  transactions: [{ id, ledgerId, type:'expense'|'income', categoryId, amount, note, date:'YYYY-MM-DD', accountId?, extId?, createdAt }], // extId=微信交易单号，用于账单导入去重
+  ledgers: [{ id, name, createdAt, pendingPayments? }],
+  transactions: [{ id, ledgerId, type:'expense'|'income', categoryId, amount, note, date:'YYYY-MM-DD', accountId?, channel?, eventId?, commitToken?, extId?, createdAt }], // extId=微信交易单号，用于账单导入去重
   budgets: [{ id, ledgerId, categoryId, amount }],
   recurring: [{ id, ledgerId, name, amount, type, categoryId, freq, nextDate, ... }],
-  allowancePeriods: [{ id, ledgerId, amount, startDate, endDate, categoryBudgets:[{categoryId,amount}], createdAt }],
-  savingsGoals: [{ id, ledgerId, name, target, saved, history:[{ id, type:'add'|'take', amount, date, note, createdAt }], createdAt }],
+  allowancePeriods: [{ id, ledgerId, amount, reserve?, incomeId?, startDate, endDate, categoryBudgets:[{categoryId,amount}], createdAt }],
+  savingsGoals: [{ id, ledgerId, name, target, saved, history:[{ id, type:'add'|'take', amount, date, note, transferId?, createdAt }], createdAt }],
   assets: [{ id, ledgerId, name, price, date:'YYYY-MM-DD', note, createdAt }], // 好物账（日均成本）
-  accounts: [{ id, ledgerId, name, type:'cash'|'bank'|'wechat'|'alipay'|'credit'|'other', init, note, createdAt }], // 多账户（余额：init+收入−支出+转入−转出）
-  transfers: [{ id, ledgerId, fromId, toId, amount, date:'YYYY-MM-DD', note, createdAt }] // 账户间转账（不计入收支统计）
+  accounts: [{ id, ledgerId, name, inactive?, type:'cash'|'bank'|'wechat'|'alipay'|'credit'|'huabei'|'other', init, note, createdAt }], // 多账户（余额：init+收入−支出+转入−转出）
+  transfers: [{ id, ledgerId, fromId, toId, kind?, amount, date:'YYYY-MM-DD', note, createdAt }] // 账户间转账（不计入收支统计）
 }
 ```
-其它 localStorage key：
+
+- `allowancePeriods[].incomeId` 指向本账本的一笔收入。预留只扣预算。新增周期可关联已有收入或自动新增一笔，旧周期不自动补记。
+- `savingsGoals[].history[].transferId` 指向内部转账。`kind` 为 `saving` 或 `withdrawal` 时按转账日期计算本期净存，删除目标不抹掉转账。没有关联的旧存取保留原语义。
+- `ledgerCollections` 在 `backup.js` 中定义。导入时每个账本分别映射账户、收入、转账和待确认记录的引用，编号冲突时保留两份独立数据。
+
+### 其他本地存储键
+
 - `moneybook.theme` = 'light'|'dark'|'auto'
 - `moneybook.ai.chat`（AI 聊天记录，按账本存）
 - DeepSeek Key/Model：`AI_KEY` / `AI_MODEL`（`aiKey`/`aiModel`，**不随备份导出**）
 - `moneybook.notifseen`（浏览器周期提醒当天去重）
 - `recentCats_<ledger>_<type>`（最近分类，最多 6 个）
+- `mb.category.<type>:<ledger>`、`mb.account.<type>:<ledger>`、`mb.channel.<type>:<ledger>`（成功入账后的默认选择）
+- `moneybook.draft:<ledger>:<operation>`（新增、编辑及核对草稿）
+- `update.failed.<APP_VERSION>`（已回退的资源序号，保留至更高版本）
 
-**改数据模型务必**：①`defaultDB()` 加字段 ②`load()` 里做旧数据兼容补齐 `if(!Array.isArray(d.x)) d.x=[]`。
+### 备份兼容检查
 
-**⚠️ 备份向后兼容（硬性要求，用户明确要求"以后的修改需要兼容之前的 json 文件"）**：
-新增任何数组型集合 `x` 时，必须同步改这 6 处，否则老备份导入会丢数据或报错——
-① `defaultDB()` 加 `x: []`；② `load()` 兼容补齐 `if(!Array.isArray(d.x)) d.x=[]`；
-③ `normalizeImported()` 的兜底数组清单里加 `'x'`（保证**旧备份文件没有该字段也能导入**，缺省补 `[]`）；
-④ `currentLedgerSlice()` 加 `x: keep(db.x)`；⑤ `mergeDB()` 的数组循环清单加 `'x'`；
-⑥ `replaceCurrentLedger()` 与 `clearCurrentLedger()` 都按 `ledgerId` 过滤 `x`。
-另：`dbSummary()` 加上计数（导入预览会显示）。
-原则：**只做字段级增量，绝不改动/重命名/删除已有字段**；旧 JSON（裸 db / 信封 / 更早单账本）都必须能被 `normalizeImported()` 无损读入。
+> [!danger] 旧 JSON 必须可无损导入
+> 只允许增量添加字段，保留已有字段的名称和语义。`normalizeImported()` 必须兼容裸数据库、版本化信封及早期单账本文件。
+
+新增数组集合 `x` 时，逐项核对下表。
+
+| 操作 | 代码入口 | 兼容要求 |
+|---|---|---|
+| 初始化 | `defaultDB()` | 新增 `x: []` |
+| 读取 | `BookStore.start()` | 缺失时补齐 `if(!Array.isArray(d.x)) d.x=[]` |
+| 导入 | `normalizeImported()` | 在兜底数组清单中加入 `'x'`，缺失时补空数组 |
+| 导出 | `currentLedgerSlice()` | 添加 `x: keep(db.x)` |
+| 合并 | `mergeDB()` | 数组循环清单加入 `'x'` |
+| 覆盖与清空 | `replaceCurrentLedger()`、`clearCurrentLedger()` | 按 `ledgerId` 过滤 `x` |
+| 导入预览 | `dbSummary()` | 增加集合计数 |
 
 ---
 
 ## 6. 关键机制速查
 
+### 界面与输入
+
+- **底部导航**：`home / stats / ＋ / plan / me`。中间「＋」调用 `openAddTx()`，计划页管理生活费周期，「我的」提供账户管理和设置入口。
+
 - **主题**：CSS `[data-theme="light"|"dark"]` 双套变量；JS `applyTheme/getThemePref/setThemePref/resolveTheme`。
+
 - **日期**：**永远用本地日期函数** `todayStr()`/`fmtLocalDate()`，**绝不要用 `toISOString()`**（+08:00 会差一天，历史上踩过坑）。
-- **弹层**：**JS 层零原生 `alert/confirm/prompt`**，全走 `openModal/confirmModal/promptModal/amountNoteModal`（安卓 WebView 原生弹框会显示"网页为…的网页显示"，已彻底消除——原生侧也让 WebChromeClient 静默）。
+
+- 弹层使用 `openModal/confirmModal/promptModal`，输入过程中保留草稿。
+
 - **记账键盘**：`evalExpr()` 白名单正则 `^[0-9+\-*/.() ]+$` 防注入。
-- **AI 记账** `aiHandleMessage()`：`navigator.onLine!==false` 且有 Key 才联网 `callDeepSeek()`；否则/失败 → `aiLocalParse()` 本地关键词兜底（**离线不发任何请求**）。分类非法→兜底 `other_e`/`other_i`，微信支付归 `wechat`。
-- **微信支付自动记账**（仅安卓）：`WeChatPayListenerService` 监听系统通知（包名 com.tencent.mm + 标题含"微信支付"），写 `pending_pay.json`；`MainActivity.flushPendingPay()` 注入 WebView 调 `receiveWeChatPay(json)`，记账时 `accountId=resolveWxAccountId()`（绑定账户，存 `moneybook.wxpay.acc` 按账本 map；默认自动匹配 `type==='wechat'` 账户，无则当前账本首个账户）。
-- **周期提醒**：安卓 `RecurringReminder`（AlarmManager 每天 09:00 + 开机重排）；浏览器 `checkRecurringWebNotify()` 用 Notification/SW。
+
+### 账户与数据
+
 - **多账户**：`db.accounts` 按账本隔离；`accountBalance(id)=init+收入−支出+转入−转出`（当前账本过滤），`totalAssets()` 合计；交易可选 `accountId`；转账存 `db.transfers`（不计入收支统计）。首页 `renderHomeAccountsCard()`，设置 `settingsAccountsPage()`。
-- **底部标签页**（`render()` 按 `activeTab`）：`home / stats / accounts / plan`；`plan` = 生活费周期页（`renderPlan()` 仅渲染生活费，结构同账户页 acct-page：滚动区 + 底部按钮 + 居中空态；周期账单已移到设置 `settingsRecurringPage()`）；`renderAccounts()` 为主标签「账户」页（`refreshAccountsUI()`：在账户页就 `render()`，否则回设置子页）。旧 `allowance/budget/recurring` 仍可单独渲染。
+
 - **账户对账** `reconcileAccount(id)`：读 `cur=accountBalance(id)`，弹出输入真实余额 → `delta=round((target-cur)*100)/100; a.init=round((init+delta)*100)/100; a.reconciledAt=Date.now()` → save/render/回设置。只调 `init`，不产生流水。
-- **微信账单导入核对** `parseWxBillCsv(text)` + `handleWxBillText(text,fname)`：解析微信「用于个人对账」CSV（表头含 交易时间/收·支/金额/交易单号 等；跳过非收支、已全额退款、金额≤0），按 `t.extId` 交易单号去重（无 extId 按 type+date+amount 近似去重），confirmModal 预览后逐笔 push `{type, categoryId:支出?'wechat':'other_i', amount, note:sanitizeWxNote(prod||opp||'微信'), date, accountId:resolveWxAccountId()||null, extId}`。入口在设置「微信支付自动记账」子页 `#wxBillBtn`/`#wxBillFile`。
-- **备份**：`buildBackup()` 生成版本化 JSON **信封**（`format:'moneybook-backup'`, `schemaVersion:2`, 单账本 scope）；`normalizeImported()` 兼容信封/裸db/更早单账本（缺字段一律补空数组，**保证读旧 json 不丢数据**）；合并走 `mergeDB()`（id 去重 + ledgerId 重映射 + 账户 id 重映射 accountId/fromId/toId），覆盖走 `replaceCurrentLedger()`。集合含 transactions/budgets/recurring/allowancePeriods/savingsGoals/**assets**/**accounts**/**transfers**。
-- **安卓 JS 桥** `NativeBridge`（`typeof NativeBridge !== 'undefined'` 判断是否原生）：`isWxPayGranted/openWxPaySettings/platform/syncRecurring/get|setRecurringNotifyEnabled/saveBase64File/readBackupText/pickBackupFile`。
+
+- **备份**：`buildBackup()` 生成版本化 JSON **信封**（`format:'moneybook-backup'`, `schemaVersion:2`, 单账本 scope）；`normalizeImported()` 兼容信封/裸db/更早单账本（缺字段一律补空数组，**保证读旧 json 不丢数据**）；合并走 `mergeDB()`，冲突编号经 `copyLedger()` 重映射。文件覆盖和快照恢复都走 `restoreLedger()`，先成功备份再替换所选账本。集合含 transactions/budgets/recurring/allowancePeriods/savingsGoals/**assets**/**accounts**/**transfers**。
+
+### 自动记账与导入
+
+- AI 对话仅在有密钥并联网时使用 DeepSeek，本地关键词作为兜底。支出统一映射为 `food`、`shopping`、`other_e`，保留历史 ID。
+- 「我的 → 导入微信账单」选择 CSV，优先按交易单号去重，没有单号时按完整交易特征和文件内出现次序区分。历史 `pendingPayments` 继续支持手动核对、撤销、忽略和备份。
+- 微信、支付宝只表示支付渠道。余额仅对实际账户扣款，账户间还款记录为转账。
+
+### 提醒与原生接口
+
+- **周期提醒**：安卓 `RecurringReminder`（AlarmManager 每天 09:00 + 开机重排）；浏览器 `checkRecurringWebNotify()` 用 Notification/SW。
+
+- `Platform` 管理能力和生命周期。安卓桥提供快捷入口、历史存储迁移、文件和周期提醒。勿恢复支付通知读取权限。iOS 通过 Capacitor 分享备份和安排提醒。
 
 ---
 
-## 7. 发版（GitHub）
+## 7. 安卓发版
 
-仓库：https://github.com/ppt0919/money-book （remote `origin main`）。
-流程：改动 → 测试 → 打包 → `git add/commit/push` → 用 GitHub API 建 Release 挂 APK。
-- Release 说明只放**功能列表**（用户要求）。
-- 网络到 `api.github.com` 常间歇 000，**重试或轮询到 200 再操作**；`git push` 走 github.com。
-- Token/凭据不要写进仓库文件。
+> [!warning] 仅在用户要求发布时执行
+> 使用 [GitHub 仓库](https://github.com/ppt0919/money-book) 的 `origin/main`。Release 说明仅列功能。Token 与签名凭据不得写入仓库。
+
+1. 完成修改后执行 [[#逻辑测试]]，按 [[#Android 打包]] 生成并校验 APK。
+2. 使用 `git add`、`git commit`、`git push` 提交并推送发布内容。
+3. 按已确认的版本和提交创建草稿 Release，附上四个签名 APK 和与线上文件名对应的 `SHA256SUMS`。核对附件后发布。
+4. 核对正式发布页、四个公开下载的校验值和 `codex/updates` 上的 `android.json`，验证旧版可发现升级，新版不会重复提示。网络失败时先查已有标签与附件再重试。
 
 ---
 
-## 8. 已知坑（血泪清单）
+## 8. 常见问题
 
-1. **缓存**：Safari/SW 顽固缓存，改前端后页面不变——换端口 / 强刷 Cmd+Shift+R / bump `?v=` 与 sw CACHE。SW 已改**网络优先**减少此问题。
-2. **两个端口**：旧 `8765` 早关，只有 `8890` 在跑。别开错端口。
-3. **安卓构建必须**：`unset ANDROID_SDK_HOME`（否则 `AndroidLocationsException`）；gradle 必须 `--no-daemon`。
-4. **签名不变**：覆盖升级三要素 = applicationId 不变 + 同一 keystore + versionCode 递增。换签名手机装不上。
-5. **assets 是副本**：只改 `01-web/`，打包时同步；手改 `02-android/.../assets` 会被覆盖。
-6. **iOS 做不了**：环境无 Xcode，且 iOS 沙盒永远做不了微信支付自动记账。iOS 相关代码已删。
-7. **时区**：见第 6 条，日期只用本地函数。
-8. **测试过期**：老测试脚本可能断言旧行为，红了先看是不是断言过时，别急着改代码。
+> [!tip]- 页面还在显示旧版
+> Safari 或 Service Worker 可能保留旧缓存。先用 `Cmd+Shift+R` 强制刷新，再检查资源的 `?v=` 和 `sw.js` 中的 `CACHE`。PWA 使用版本化预缓存，开发服务器不注册 Service Worker。
+>
+> [[#本地预览]] 使用端口 `8890`。启动前检查端口占用。更换地址或端口时，浏览器可能使用独立的本地存储。
+
+> [!warning]- Android 构建或覆盖安装失败
+> - 构建前执行 `unset ANDROID_SDK_HOME` 以避免 `AndroidLocationsException`，运行 Gradle 时加 `--no-daemon`。
+> - 覆盖安装须保持 `applicationId` 相同、使用同一签名，并递增 `versionCode`。
+> - 只在 `01-web/` 修改共享前端。运行 `npm run sync` 生成各端资源。
+
+> [!info]- iOS 适配
+> 优先验证基础记账、重启恢复和系统分享。详见 [[live#多端开发]]。
+
+> [!tip]- 日期差一天或旧测试失败
+> - 账单日期只使用 [[#界面与输入|本地日期函数]]。
+> - 旧测试失败时，先按 [[#逻辑测试]] 核对断言是否过期，再决定是否调整代码。

@@ -1,0 +1,30 @@
+{
+  "name": "money-book",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:web": "node 04-scripts/web.mjs",
+    "sync": "npm run build:web && cap sync",
+    "dev": "node 04-scripts/dev.mjs",
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "pretest": "npm run build:web",
+    "bench": "npm run build:web && node --test tests/performance.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/app": "7.1.2",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/filesystem": "7.1.9",
+    "@capacitor/ios": "7.6.11",
+    "@capacitor/local-notifications": "7.0.7",
+    "@capacitor/network": "7.0.4",
+    "@capacitor/share": "7.0.4",
+    "@capgo/capacitor-updater": "7.54.14"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11",
+    "playwright-core": "1.66.1"
+  }
+}

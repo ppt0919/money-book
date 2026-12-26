@@ -24,3 +24,27 @@ node_modules/
 
 # ---- 临时 ----
 *.log
+
+# Mobile and web builds
+dist/
+.live-server
+**/.swiftpm/
+**/xcuserdata/
+**/DerivedData/
+.env
+/.tools/
+02-android/capacitor-cordova-android-plugins/
+02-android/app/src/main/assets/public/
+02-android/app/src/main/assets/capacitor*.json
+02-android/app/src/main/res/xml/config.xml
+/release/
+
+# Android 0.03 is a local update-test build, not a public release.
+/05-apk/小鳄有余-v0.03.apk
+/05-apk/小鳄有余-v0.03.apk.sha256
+/05-apk/v*-*/
+
+# Local workspace, private handoff copies and preview fixtures
+/.obsidian/
+/money-book-handoff/
+/01-web/__demo.html

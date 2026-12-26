@@ -1,0 +1,36 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,generateKeyPairSync,verify} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync,symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+
+test('临时密钥生成真实资源包，校验清单、离线文件及重复构建',t=>{
+  const cwd=mkdtempSync(join(tmpdir(),'moneybook-update-'));
+  t.after(()=>rmSync(cwd,{force:true,recursive:true}));
+  symlinkSync(resolve('01-web'),join(cwd,'01-web'),'dir');
+  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const pub=publicKey.export({type:'spki',format:'der'}).toString('base64');
+  const env={PATH:process.env.PATH,MONEYBOOK_PUBLIC_KEY:pub,RESOURCE_BUILD:'17',RESOURCE_NOTES:'更新验证'};
+  const run=(script,extra={})=>execFileSync(process.execPath,[resolve('04-scripts',script)],{cwd,env:{...env,...extra}});
+  run('web.mjs');
+  const sign=()=>run('release.mjs',{MONEYBOOK_SIGNING_KEY:privateKey.export({type:'pkcs8',format:'pem'})});
+  sign();
+  sign();
+  const notes=readFileSync(join(cwd,'release/description.md'),'utf8');
+  const [,native,payload,sig]=notes.trim().match(/moneybook-([\d.]+):([^\s.]+)\.([^\s.]+)$/);
+  const data=Buffer.from(payload,'base64');
+  assert.ok(verify('sha256',data,{key:publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(sig,'base64')));
+  const info=JSON.parse(data);
+  assert.equal(info.native,native);
+  assert.equal(info.build,17);
+  assert.equal(info.url,'https://github.com/ppt0919/money-book/releases/download/web-17/web.zip');
+  const zip=join(cwd,'release/web.zip');
+  assert.equal(createHash('sha256').update(readFileSync(zip)).digest('hex'),info.sha256);
+  const files=execFileSync('unzip',['-Z1',zip],{encoding:'utf8'}).trim().split('\n');
+  assert.ok(files.includes('index.html') && files.includes('sw.js'));
+  assert.ok(!files.some(file=>file.includes('__demo')||file.endsWith('.pem')));
+  const js=execFileSync('unzip',['-p',zip,'js/updates.js'],{encoding:'utf8'});
+  assert.ok(js.includes(pub) && js.includes("Number('17')"));
+});

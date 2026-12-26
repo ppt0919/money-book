@@ -2,45 +2,74 @@ plugins {
     id 'com.android.application'
 }
 
+// Capacitor loads public/. Keep legacy web copies out of both release and debug builds.
+def stagedAssets = layout.buildDirectory.dir("generated/moneybookAssets")
+def stageWeb = tasks.register("stageMoneybookAssets", Sync) {
+    from("src/main/assets") {
+        include "public/**", "capacitor*.json"
+    }
+    from("src/main/assets/legacy.html") {
+        rename "legacy.html", "index.html"
+    }
+    into stagedAssets
+}
+
 android {
+    sourceSets.main.assets.setSrcDirs([stagedAssets])
     namespace 'com.kern.moneybook'
     compileSdk 35
+
+    // Release script opts in. Local development keeps a single installable APK.
+    splits {
+        abi {
+            enable = providers.gradleProperty("splitAbis").orNull == "true"
+            reset()
+            include "arm64-v8a", "armeabi-v7a", "x86", "x86_64"
+            universalApk = false
+        }
+    }
 
     defaultConfig {
         applicationId "com.kern.moneybook"     // 升级唯一身份：绝不能改
         minSdk 23
         targetSdk 34
         // ── 每次发新版：把 versionCode +1，versionName 改给人看的版本 ──
-        versionCode 6
-        versionName "0.02"
+        versionCode 9
+        versionName "0.04"
     }
 
     signingConfigs {
         release {
             // 升级必须用同一把钥匙：换 keystore 会导致"签名冲突/无法安装"
             storeFile file(System.getenv("MONEYBOOK_KEYSTORE") ?: "../keystore/moneybook.keystore")
-            storePassword "moneybook123"
+            storePassword System.getenv("MONEYBOOK_STORE_PASSWORD")
             keyAlias "moneybook"
-            keyPassword "moneybook123"
+            keyPassword System.getenv("MONEYBOOK_KEY_PASSWORD") ?: System.getenv("MONEYBOOK_STORE_PASSWORD")
         }
     }
 
     buildTypes {
+
         release {
             minifyEnabled false
             signingConfig signingConfigs.release
         }
         debug {
+            applicationIdSuffix ".dev"
             signingConfig signingConfigs.debug
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
     }
 }
 
 dependencies {
-    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation project(':capacitor-android')
+    implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'androidx.webkit:webkit:1.8.0'
 }
+
+tasks.named("preBuild").configure { dependsOn(stageWeb) }
+apply from: 'capacitor.build.gradle'

@@ -14,10 +14,7 @@
 const CATEGORIES = {
   expense: [
     { id: 'food', name: '餐饮' }, { id: 'shopping', name: '购物' },
-    { id: 'transport', name: '交通' }, { id: 'home', name: '居住' },
-    { id: 'fun', name: '娱乐' }, { id: 'medical', name: '医疗' },
-    { id: 'edu', name: '教育' }, { id: 'travel', name: '旅行' },
-    { id: 'social', name: '人情' }, { id: 'other_e', name: '其他' }
+    { id: 'other_e', name: '其他' }
   ],
   income: [
     { id: 'salary', name: '工资' }, { id: 'bonus', name: '奖金' },

@@ -1,0 +1,25 @@
+{
+  "appId": "com.kern.moneybook",
+  "appName": "小鳄有余",
+  "webDir": "dist",
+  "android": {
+    "path": "02-android",
+    "allowMixedContent": false
+  },
+  "ios": {
+    "path": "08-ios",
+    "contentInset": "never"
+  },
+  "plugins": {
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "updateUrl": "",
+      "channelUrl": "",
+      "appReadyTimeout": 30000,
+      "resetWhenUpdate": true,
+      "shakeMenu": false
+    }
+  },
+  "loggingBehavior": "none"
+}

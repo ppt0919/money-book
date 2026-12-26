@@ -1,8 +1,9 @@
 {
-  "name": "记账本",
-  "short_name": "记账本",
+  "name": "小鳄有余",
+  "short_name": "小鳄有余",
   "description": "简洁的手机记账工具：多账本、预算、周期账单、收支统计，数据本地私密保存。",
   "start_url": "./index.html",
+  "shortcuts": [{"name":"记一笔","url":"./index.html?action=entry"}],
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

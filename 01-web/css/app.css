@@ -394,7 +394,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .allow-balance small { font-size: 20px; font-weight: 600; margin-right: 3px; opacity: .85; }
 .allow-track { height: 9px; background: var(--bg2); border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
 .allow-fill { height: 100%; border-radius: 6px; transition: width .3s; }
-.allow-sub { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+.allow-sub { font-size: 12px; color: var(--muted); margin-bottom: 8px; line-height:1.45; }
 .allow-metrics { display: flex; gap: 10px; }
 .allow-metric { flex: 1; background: var(--bg2); border-radius: 12px; padding: 12px 10px; text-align: center; }
 .allow-metric .am-v { font-size: 19px; font-weight: 800; color: var(--text); }
@@ -530,7 +530,7 @@ button, .tab, .keypad button, .cat-cell, .chip, a { touch-action: manipulation; 
 .addtx-sheet .amount-display { padding: 6px 0 2px; font-size: 34px; }
 .addtx-sheet .amount-display .cur { font-size: 20px; }
 .addtx-sheet .form-group { margin-bottom: 10px; }
-.addtx-sheet #catGrid { grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.addtx-sheet #catGrid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .addtx-sheet .cat-cell { flex-direction: row; justify-content: center; padding: 9px 2px; font-size: 12.5px; font-weight: 500; }
 .addtx-sheet .cat-cell.selected { background: var(--card2); color: var(--text); font-weight: 700; }
 .addtx-sheet .keypad { gap: 6px; margin-top: 4px; }
@@ -639,3 +639,91 @@ button, .tab, .keypad button, .cat-cell, .chip, a { touch-action: manipulation; 
 .tab svg { width: 20px; height: 20px; }
 .add-plus { width: 48px; height: 48px; line-height: 46px; font-size: 28px; }
 .view { padding-bottom: calc(66px + var(--safe-bottom)); }
+
+/* Category and account drill-down */
+.stat-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.stat-card .val,.modal-title { overflow-wrap:anywhere; min-width:0; }
+.stat-breakdown .bar-row { width:100%; text-align:left; margin:0; min-height:46px; }
+.stat-breakdown .bar-fill { display:block; }
+.stat-breakdown .bar-row[aria-expanded=true] { color:var(--green-d); }
+.stat-breakdown .bar-val { width:auto; max-width:46%; overflow-wrap:anywhere; }
+.stat-breakdown .bar-label { font-weight:600; }
+.account-link { text-align:left; min-width:0; }
+.balance-summary { display:grid; gap:6px; overflow-wrap:anywhere; }
+.balance-summary b { font-size:24px; }
+.flow-row { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 0; width:100%; text-align:left; font-size:14px; overflow-wrap:anywhere; }
+.flow-row+.flow-row { border-top:1px solid var(--border); }
+.flow-row small { display:block; margin-top:4px; font-size:12px; color:var(--muted); }
+.flow-row strong { max-width:46%; text-align:right; flex-shrink:0; font-variant-numeric:tabular-nums; }
+.flow-row strong.incoming { color:var(--green-d); }
+.flow-row strong.internal { color:var(--muted); }
+
+
+/* 计划的金额与日期并排呈现，窄屏可换行 */
+.plan-form [hidden] { display:none !important; }
+.plan-form .form-group { margin-bottom:12px; min-width:0; }
+.plan-form .modal-title, .detail-v, .acct-name, .acct-sub { overflow-wrap:anywhere; }
+.plan-form .input, .plan-form .select { min-width:0; width:100%; text-overflow:ellipsis; }
+.plan-form .input[readonly] { color:var(--muted); }
+.plan-form .form-label { margin-bottom:5px; }
+.plan-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.plan-presets { margin-bottom:14px; }
+.plan-presets .btn { padding:9px 4px; font-size:14px; }
+.plan-preview, .plan-check { background:var(--bg2); padding:10px 12px; margin-bottom:14px; font-size:13px; line-height:1.6; border-radius:12px; overflow-wrap:anywhere; }
+.plan-check { display:flex; gap:9px; align-items:center; border:1px solid var(--gold); }
+.plan-check input { flex:none; width:20px; height:20px; accent-color:var(--green); }
+.plan-linked { padding:8px 0; color:var(--green); font-size:13px; }
+.acct-name { flex-wrap:wrap; }
+.acct-type { flex:none; }
+@media(max-width:370px) {
+  .plan-pair .input { padding-inline:6px; font-size:14px; }
+  .plan-form .btn { padding-inline:5px; }
+  .acct-row { padding:10px; gap:8px; }
+}
+
+
+/* 在原版首页与键盘中保留快速记账、草稿和余额反馈 */
+.summary-saving { font-size:12.5px; margin-top:10px; color:var(--text); line-height:1.5; }
+.summary-row { flex-wrap:wrap; gap:10px 24px; }
+.summary-balance, .summary-item, .allow-balance, .am-v, .goal-nums, .budget-nums { overflow-wrap:anywhere; min-width:0; }
+.rec-item, .acct-mini-row, .goal-log-item { width:100%; text-align:left; }
+.rec-amount, .acct-mini-bal { max-width:60%; white-space:normal; overflow-wrap:anywhere; text-align:right; }
+.review-link { display:flex; justify-content:space-between; width:100%; color:var(--text); }
+.ledger-btn, .allow-metric, .row > * { min-width:0; }
+.ledger-btn svg { flex:none; }
+#ledgerName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wrap-note { overflow-wrap:anywhere; }
+.addtx-sheet:focus { outline:none; }
+.addtx-sheet #undoTx { margin-left:6px; font-size:12px; }
+.addtx-sheet .modal-head { gap:12px; touch-action:none; user-select:none; }
+.addtx-sheet .modal-title { flex:1; }
+#discard { flex:none; min-width:48px; color:var(--muted); }
+#closeStatsList, .period-ops .btn-mini { flex:none; }
+.addtx-sheet .modal-title small { color:var(--muted); font-size:12px; font-weight:400; }
+.addtx-sheet .amount-display { display:flex; align-items:baseline; justify-content:center; margin:0 0 10px; }
+.addtx-sheet .amount-display.long-amount { font-size:25px; }
+#amountShow { min-width:0; overflow-x:auto; scrollbar-width:none; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.addtx-sheet #catGrid.income { grid-template-columns:repeat(6,minmax(0,1fr)); }
+.addtx-sheet .cat-cell[aria-pressed=true] { background:var(--card2); }
+.addtx-sheet .input { width:100%; min-width:0; }
+.entry-extras { display:flex; align-items:center; gap:6px; overflow-x:auto; margin-bottom:10px; scrollbar-width:none; }
+.entry-extras > * { flex:none; white-space:nowrap; }
+.entry-extras .acct-chip { padding:6px 8px; min-height:32px; color:var(--text); }
+#draftHint { margin-left:auto; font-size:11px; color:var(--muted); }
+#toast { white-space:normal; max-width:90vw; width:max-content; pointer-events:none; }
+#undoTx { margin-left:14px; font-weight:700; color:var(--green-d); pointer-events:auto; }
+body:has(.addtx-sheet) #toast { bottom:auto; top:calc(52px + var(--safe-top)); }
+@media(max-height:700px) {
+  .modal-sheet.addtx-sheet { max-height:calc(100dvh - var(--safe-top)); padding:10px 12px calc(8px + var(--safe-bottom)); }
+  .addtx-sheet .modal-head, .addtx-sheet .form-group, .addtx-sheet #typeToggle, .addtx-sheet .entry-extras,
+  .addtx-sheet .acct-pick-row, .addtx-sheet .amount-display { margin-bottom:6px; }
+  .addtx-sheet .form-label { margin-bottom:3px; }
+  .addtx-sheet .keypad button, .addtx-sheet .keypad button.save, .addtx-sheet .btn-again { height:40px; }
+  .addtx-sheet .amount-display { padding:0; line-height:1.15; }
+  .addtx-sheet .input { min-height:38px; padding:6px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .modal-sheet { animation:none; }
+}
+.rec-main .rec-cat, .rec-main .rec-note { display:block; }
+.more-rows { margin-top:12px; font-size:13px; }

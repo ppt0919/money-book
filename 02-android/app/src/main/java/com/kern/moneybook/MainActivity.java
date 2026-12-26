@@ -4,16 +4,13 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.provider.Settings;
-import android.text.TextUtils;
 import android.webkit.JavascriptInterface;
-import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
-import androidx.appcompat.app.AppCompatActivity;
+import com.getcapacitor.BridgeActivity;
+import android.content.pm.*;
 
-import org.json.JSONArray;
 
 import android.net.Uri;
 import android.os.Environment;
@@ -22,168 +19,74 @@ import android.content.ContentValues;
 import android.provider.MediaStore;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
 import java.nio.charset.StandardCharsets;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends BridgeActivity {
     private WebView webView;
-    private WebBridge bridge;
-    private static final String PENDING_FILE = "pending_pay.json";
+    private final WebBridge legacyBridge=new WebBridge();
+    private static final String ADD="com.kern.moneybook.ADD";
+    private volatile String legacy, action="";
+    private final Runnable notifyWeb=()->webView.post(()->webView.evaluateJavascript(
+        "window.onBookResume && window.onBookResume()",null));
+
+    @Override protected void onCreate(Bundle state) {
+        if(ADD.equals(getIntent().getAction()) && state==null) action="entry";
+        registerPlugin(BookStorage.class);
+        super.onCreate(state);
+        if(webView==null) return;
+        if(android.os.Build.VERSION.SDK_INT>=25) {
+            try {
+                ShortcutInfo add=new ShortcutInfo.Builder(this,"entry").setShortLabel("记一笔")
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(this,R.mipmap.ic_launcher))
+                    .setIntent(new Intent(this,MainActivity.class).setAction(ADD)).build();
+                getSystemService(ShortcutManager.class).setDynamicShortcuts(java.util.Collections.singletonList(add));
+            } catch(RuntimeException ignored) {}
+        }
+        try { RecurringReminder.schedule(this); } catch(Exception ignored) {}
+    }
+
+    @Override protected void load() {
+        webView=findViewById(com.getcapacitor.android.R.id.webview);
+        webView.addJavascriptInterface(legacyBridge,"NativeBridge");
+        super.load();
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        webView = new WebView(this);
-        setContentView(webView);
-
-        WebSettings ws = webView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);          // localStorage 支持（关键）
-        ws.setDatabaseEnabled(true);
-        ws.setAllowFileAccess(true);
-        ws.setAllowContentAccess(true);
-        ws.setCacheMode(WebSettings.LOAD_DEFAULT);
-        ws.setMediaPlaybackRequiresUserGesture(false);
-        ws.setUseWideViewPort(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setSupportZoom(false);               // 禁用缩放，配合 viewport
-        ws.setBuiltInZoomControls(false);
-        ws.setTextZoom(100);                    // 不随系统字体缩放而破版
-
-        // 暴露给网页的原生桥：查询/开启微信支付通知监听权限
-        bridge = new WebBridge();
-        webView.addJavascriptInterface(bridge, "NativeBridge");
-
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                // 页面加载完成后，注入原生侧待处理的微信支付账单
-                flushPendingPay();
+    private void readLegacy() {
+        WebView reader=new WebView(this);
+        reader.getSettings().setAllowFileAccess(true);
+        reader.getSettings().setJavaScriptEnabled(true);
+        reader.getSettings().setDomStorageEnabled(true);
+        reader.getSettings().setBlockNetworkLoads(true);
+        reader.setWebViewClient(new WebViewClient(){
+            @Override public void onPageFinished(WebView view,String url){
+                if(!"file:///android_asset/index.html".equals(url)) return;
+                view.evaluateJavascript("Object.fromEntries(Object.keys(localStorage).filter(k=>k.startsWith('moneybook.')||k.startsWith('recentCats_')).map(k=>[k,localStorage.getItem(k)]))",
+                    value->{legacy=value; reader.destroy();});
             }
         });
-        webView.setWebChromeClient(new android.webkit.WebChromeClient() {
-            // 彻底消除安卓 WebView 的「网页为…的网页显示」系统对话框。
-            // 我们的极简记账 App 全部用应用内弹层（confirmModal/promptModal 等），
-            // 因此这里把 JS 的 alert/confirm/prompt 全部拦截：alert/prompt 直接拦掉不再显示，
-            // confirm 直接返回 true（等同于确认），保证任何遗漏的原生调用都不会弹"网页"标题。
-
-            @Override
-            public boolean onJsAlert(WebView view, String url, String message, android.webkit.JsResult result) {
-                result.confirm();   // 静默关掉，不弹系统框
-                return true;
-            }
-
-            @Override
-            public boolean onJsConfirm(WebView view, String url, String message, android.webkit.JsResult result) {
-                result.confirm();   // 视为确认，不弹系统框
-                return true;
-            }
-
-            @Override
-            public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
-                                      android.webkit.JsPromptResult result) {
-                result.confirm(defaultValue);   // 返回默认值，不弹系统框
-                return true;
-            }
-        });
-
-        webView.loadUrl("file:///android_asset/index.html");
-
-        // 安排周期账单每日提醒（数据由网页侧 syncRecurring 同步过来）
-        try { com.kern.moneybook.RecurringReminder.schedule(this); } catch (Exception ignore) {}
+        reader.loadUrl("file:///android_asset/index.html");
     }
 
-    @Override
-    protected void onResume() {
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if(ADD.equals(intent.getAction())) action="entry";
+        if(webView!=null) notifyWeb.run();
+    }
+    @Override public void onResume() {
         super.onResume();
-        // 每次回到前台也尝试注入（通知可能是在 App 后台时收到的）
-        if (webView != null) {
-            webView.post(this::flushPendingPay);
-        }
-        // 回到前台顺带补检查一次周期账单是否到期（App 未开时靠闹钟，开了就立刻补一次）
-        try { com.kern.moneybook.RecurringReminder.checkAndNotify(this); } catch (Exception ignore) {}
+        if(webView!=null) notifyWeb.run();
+        try { RecurringReminder.checkAndNotify(this); } catch(Exception ignored) {}
     }
-
-    /** 读取 pending_pay.json，注入 WebView 的 localStorage；确认网页已处理后清空文件（未就绪则保留重试） */
-    private void flushPendingPay() {
-        File f = new File(getFilesDir(), PENDING_FILE);
-        if (!f.exists()) return;
-        String json;
-        try (FileInputStream in = new FileInputStream(f)) {
-            byte[] buf = new byte[(int) f.length()];
-            int r = in.read(buf);
-            if (r <= 0) { f.delete(); return; }
-            json = new String(buf, 0, r, "UTF-8");
-        } catch (Exception e) {
-            return;
-        }
-        // 校验是合法 JSON 数组
-        try { new JSONArray(json); } catch (Exception e) { f.delete(); return; }
-        if (TextUtils.isEmpty(json) || json.equals("[]")) { f.delete(); return; }
-
-        final String payload = json;
-        // 调用网页里的 window.receiveWeChatPay(json)。用 JSONObject.quote 安全转义字符串。
-        String quoted;
-        try { quoted = org.json.JSONObject.quote(payload); }
-        catch (Exception e) { quoted = "\"[]\""; }
-        // 返回值约定：1=网页已处理（无论新增几笔，含全部判重）；0=网页未就绪（receiveWeChatPay 还不存在）；-1=执行异常。
-        // 只有明确“已处理”才删除待处理文件，否则保留，等页面加载完成 / 下次回到前台再注入，避免冷启动竞态丢单。
-        String js = "(function(){try{"
-                + "if(typeof window.receiveWeChatPay==='function'){window.receiveWeChatPay(" + quoted + ");return 1;}"
-                + "return 0;}catch(e){return -1;}})()";
-        webView.evaluateJavascript(js, value -> {
-            String v = value == null ? "" : value.trim();
-            if ("1".equals(v)) {
-                // 网页已处理（含全部按规则判重的情况），删除待处理文件，避免重复注入
-                try { f.delete(); } catch (Exception ignore) {}
-            }
-            // v 为 0 / -1 / null（页面 JS 尚未加载）时保留文件，交给 onPageFinished 或下次 onResume 重试
-        });
-    }
-
-    /** 判断本 App 是否已获得「通知使用权」 */
-    private boolean isNotificationAccessGranted() {
-        String flat = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
-        if (flat == null) return false;
-        String pkg = getPackageName();
-        return flat.contains(pkg);
-    }
-
-    private void openNotificationAccessSettings() {
-        try {
-            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-            startActivity(intent);
-        } catch (Exception e) {
-            Toast.makeText(this, "请到 设置→通知→通知使用权 里开启「记账本」", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    /** 网页可调用：NativeBridge.isWxPayGranted() / NativeBridge.openWxPaySettings() */
     class WebBridge {
-        @JavascriptInterface
-        public boolean isWxPayGranted() {
-            return isNotificationAccessGranted();
-        }
-
-        @JavascriptInterface
-        public void openWxPaySettings() {
-            runOnUiThread(MainActivity.this::openNotificationAccessSettings);
-        }
-
-        @JavascriptInterface
-        public String platform() {
-            return "android";
-        }
-
+        @JavascriptInterface public void startLegacyRead() { runOnUiThread(MainActivity.this::readLegacy); }
+        @JavascriptInterface public String legacyData(){ return legacy; }
+        @JavascriptInterface public String takeAction(){ String result=action; action=""; return result; }
         /** 网页保存账本时，把周期账单数组同步到原生（用于到期本地通知） */
         @JavascriptInterface
         public void syncRecurring(String json) {
@@ -218,6 +121,8 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public boolean saveBase64File(String filename, String base64, String mime) {
             try {
+                if(filename==null || !filename.equals(new File(filename).getName()) ||
+                    !(filename.endsWith(".json")||filename.endsWith(".zip")))return false;
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     // Android 10+ 用 MediaStore 写入 Downloads（无需存储权限）
@@ -249,8 +154,7 @@ public class MainActivity extends AppCompatActivity {
          * 读取用户选中的文件：若是 .zip 压缩包，取出其中第一个 .json 备份并返回其文本；
          * 若是普通 .json，直接返回全文。失败返回空串。
          */
-        @JavascriptInterface
-        public String readBackupText(String contentUri) {
+        private String readBackupText(String contentUri) {
             try {
                 InputStream in = getContentResolver().openInputStream(Uri.parse(contentUri));
                 if (in == null) return "";
@@ -314,7 +218,7 @@ public class MainActivity extends AppCompatActivity {
             final Uri uri = data.getData();
             final String name = queryDisplayName(uri);
             new Thread(() -> {
-                String text = bridge.readBackupText(uri.toString());
+                String text = legacyBridge.readBackupText(uri.toString());
                 final String t = text;
                 runOnUiThread(() -> {
                     if (t == null || t.isEmpty()) {
@@ -350,12 +254,4 @@ public class MainActivity extends AppCompatActivity {
         return bos.toByteArray();
     }
 
-    @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
-    }
 }
