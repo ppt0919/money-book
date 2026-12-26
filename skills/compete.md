@@ -75,6 +75,13 @@ updated: 2026-12-26
 
 ## 更新部署
 
+> [!success] 2026-12-26 · v0.04 已公开发布并完成线上核对
+> [正式版与附件](https://github.com/ppt0919/money-book/releases/tag/v0.04) 对应 [源码标签 v0.04](https://github.com/ppt0919/money-book/tree/v0.04)（`ef8bf5a`）。[持续集成](https://github.com/ppt0919/money-book/actions/runs/51952251409) 通过共享测试、Android 编译和 iOS 无签名编译。[清单同步](https://github.com/ppt0919/money-book/actions/runs/51952614633) 成功，公开地址与 [清单提交 4c537a9](https://github.com/ppt0919/money-book/commit/4c537a926ec1a29a33e8aefe4a383451bb42506d) 逐字节一致，保留 v0.03 专用的 web-1。
+>
+> - 匿名下载四个 APK 和 `SHA256SUMS`，五个附件均与本地发布文件逐字节一致。逐包复验签名、校验值，与 v0.02 和 v0.03 同证书。
+> - 在 Chrome 中运行从 v0.03、web-1、v0.04 提取的更新脚本。实际联网时主接口遇到匿名限流（403），备用清单返回 200。前两者提示 v0.04，新版不重复提示。另用正式发布数据分别回放主接口与备用清单，验证当天去重、手动检查和模拟备份后打开发布页。
+> - `check.yml` 在主分支提交与拉取请求时运行。`android.yml`、`resources.yml` 已部署，需手动触发。此次生产包在本机签名，远程签名环境仍待 [[live#多端开发|独立验收]]。
+
 > [!success] 2026-12-22 · 公开版本清单已上线
 > [同步工作流](https://github.com/ppt0919/money-book/commit/e8617a5a1d3ce109d7ce37f067d1caca574b6d89) 已部署到 `main`。[首次执行](https://github.com/ppt0919/money-book/actions/runs/51015706911) 成功，将正式版 v0.02 及 `MoneyBook-v0.02.apk` 写入 [备用清单](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。数据分支 `codex/updates`，首次自动同步提交 `41903f5`。
 

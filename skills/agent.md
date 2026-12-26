@@ -42,8 +42,8 @@ updated: 2026-12-26
 
 **Android v0.04**，正式包名 `com.kern.moneybook`，`versionCode 9`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
-> [!success] 2026-12-22 · 安卓版本清单已部署
-> `main` 的 [同步工作流](../.github/workflows/update-index.yml) 维护 `codex/updates` 分支根目录的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。首次运行成功，详见 [[compete#更新部署]]。该分支只承载更新清单，开发仍使用 `main`。旧 APK 需先手动覆盖升级到含更新入口的客户端。
+> [!success] 2026-12-26 · 安卓版本清单已同步 v0.04
+> `main` 的 [同步工作流](../.github/workflows/update-index.yml) 维护 `codex/updates` 分支根目录的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。公开下载复验与检查记录见 [[compete#更新部署]]。该分支只承载更新清单，开发仍使用 `main`。旧 APK 需先手动覆盖升级到含更新入口的客户端。
 
 > [!info] Android v0.04 · 正式发布
 > [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.04)，内置资源版本 0。v0.03（7、8）是历史测试包，web-1 仅适用于 v0.03。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
