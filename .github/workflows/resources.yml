@@ -1,0 +1,65 @@
+name: Signed Android resources
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: '兼容资源的变更说明'
+        required: true
+        type: string
+      publish:
+        description: '发布至 GitHub Releases'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/check.yml
+  sign:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: resources
+    outputs:
+      build: ${{ steps.sign.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: sign
+        run: |
+          # web-1 was published separately for the Android 0.03 rollout.
+          export RESOURCE_BUILD=$((GITHUB_RUN_NUMBER + 1))
+          node 04-scripts/web.mjs
+          node 04-scripts/release.mjs
+          echo "build=$RESOURCE_BUILD" >> "$GITHUB_OUTPUT"
+        env:
+          RESOURCE_NOTES: ${{ inputs.notes }}
+          MONEYBOOK_SIGNING_KEY: ${{ secrets.MONEYBOOK_SIGNING_KEY }}
+          MONEYBOOK_PUBLIC_KEY: ${{ vars.MONEYBOOK_PUBLIC_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resources
+          path: release/
+  publish:
+    needs: sign
+    if: inputs.publish
+    permissions:
+      contents: write
+    environment: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: resources
+      - run: gh release create "web-$RESOURCE_BUILD" web.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --notes-file description.md --latest=false
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESOURCE_BUILD: ${{ needs.sign.outputs.build }}
+  index:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-index.yml

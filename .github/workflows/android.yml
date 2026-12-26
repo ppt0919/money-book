@@ -1,0 +1,54 @@
+name: Android native build
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '与源码 APP_VERSION 一致的目标版本'
+        type: string
+        required: true
+      code:
+        description: '大于已发布版本的构建号'
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/check.yml
+  native:
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: npm ci
+      - run: |
+          export GRADLE_BIN="$(command -v gradle)"
+          export MONEYBOOK_KEYSTORE="$RUNNER_TEMP/key.jks"
+          trap 'rm -f "$MONEYBOOK_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$MONEYBOOK_KEYSTORE"
+          bash 04-scripts/build-apk.sh "$VERSION" "$CODE"
+        env:
+          VERSION: ${{ inputs.version }}
+          CODE: ${{ inputs.code }}
+          KEYSTORE: ${{ secrets.MONEYBOOK_KEYSTORE_BASE64 }}
+          MONEYBOOK_STORE_PASSWORD: ${{ secrets.MONEYBOOK_STORE_PASSWORD }}
+          MONEYBOOK_KEY_PASSWORD: ${{ secrets.MONEYBOOK_KEY_PASSWORD }}
+          MONEYBOOK_PUBLIC_KEY: ${{ vars.MONEYBOOK_PUBLIC_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-${{ inputs.version }}-${{ inputs.code }}
+          path: 05-apk/v${{ inputs.version }}-${{ inputs.code }}/
+          if-no-files-found: error
