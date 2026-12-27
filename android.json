@@ -34,8 +34,8 @@
       ]
     },
     {
-      "tag_name": "web-2",
-      "body": "首页突出今天还能花、本期余额和剩余天数。点账户合计查看明细，账单按天紧凑排列。点「＋」直接输金额，点摘要修改分类和账户。储蓄进度在「计划」中查看。\n\nmoneybook-0.04:eyJhcHAiOiJjb20ua2Vybi5tb25leWJvb2siLCJ0YXJnZXQiOiJhbmRyb2lkIiwibmF0aXZlIjoiMC4wNCIsInNjaGVtYSI6MiwidHlwZSI6InJlc291cmNlcyIsImJ1aWxkIjoyLCJzaGEyNTYiOiIwOTE0MzI3MWMzYzc5NDFkYzNiYjEyMDVmOWQ1YThjMmZiMzE4NWM3ZDY3MDMxMzA5YjE5OTA1NjFiOTg1NWMzIiwibm90ZXMiOiLpppbpobXnqoHlh7rku4rlpKnov5jog73oirHjgIHmnKzmnJ/kvZnpop3lkozliankvZnlpKnmlbDjgILngrnotKbmiLflkIjorqHmn6XnnIvmmI7nu4bvvIzotKbljZXmjInlpKnntKflh5HmjpLliJfjgILngrnjgIzvvIvjgI3nm7TmjqXovpPph5Hpop3vvIzngrnmkZjopoHkv67mlLnliIbnsbvlkozotKbmiLfjgILlgqjok4Tov5vluqblnKjjgIzorqHliJLjgI3kuK3mn6XnnIvjgIIiLCJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vcHB0MDkxOS9tb25leS1ib29rL3JlbGVhc2VzL2Rvd25sb2FkL3dlYi0yL3dlYi56aXAifQ==.ypivLz5fUtPU9X/ph4cgwX0FLEZHC9tcrt6o9FuOwXoWKJl9wU01D3cA4cieZi3C9zJZwDxQWL8pRYPDNZ+wtg==",
+      "tag_name": "web-3",
+      "body": "统计和「我的」改为卡片布局。可切换五种图表、筛选日期、对比上期，点图表查看账单。每本账可单独设置昵称和头像，支持相册选图、圆形裁剪、缩放与恢复默认。\n\nmoneybook-0.04:eyJhcHAiOiJjb20ua2Vybi5tb25leWJvb2siLCJ0YXJnZXQiOiJhbmRyb2lkIiwibmF0aXZlIjoiMC4wNCIsInNjaGVtYSI6MiwidHlwZSI6InJlc291cmNlcyIsImJ1aWxkIjozLCJzaGEyNTYiOiI0Y2YxMzcyZmMxMzQ0ZDQ0NTM2ZTFkOGY4OTk2NjQ3NzVhNTk0ZjRlNTdhNTA2ZmI1YjE4NDRmMDlkYzA4NDNiIiwibm90ZXMiOiLnu5/orqHlkozjgIzmiJHnmoTjgI3mlLnkuLrljaHniYfluIPlsYDjgILlj6/liIfmjaLkupTnp43lm77ooajjgIHnrZvpgInml6XmnJ/jgIHlr7nmr5TkuIrmnJ/vvIzngrnlm77ooajmn6XnnIvotKbljZXjgILmr4/mnKzotKblj6/ljZXni6zorr7nva7mmLXnp7DlkozlpLTlg4/vvIzmlK/mjIHnm7jlhozpgInlm77jgIHlnIblvaLoo4HliarjgIHnvKnmlL7kuI7mgaLlpI3pu5jorqTjgIIiLCJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vcHB0MDkxOS9tb25leS1ib29rL3JlbGVhc2VzL2Rvd25sb2FkL3dlYi0zL3dlYi56aXAifQ==.lpQDnJg+rQCqaTy7ghWAojwRpbXAEvdL2aZ1XOq6k21VQ432JZv78sM4a1eQiq8LAmdT89reE4v2/z9LnHQB9w==",
       "assets": [
         {
           "name": "web.zip"
