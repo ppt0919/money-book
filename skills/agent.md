@@ -42,18 +42,18 @@ updated: 2026-12-27
 
 **Android v0.04**，正式包名 `com.kern.moneybook`，`versionCode 9`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
-> [!success] 2026-12-27 · 安卓版本清单已同步 v0.04 和 web-2
+> [!success] 2026-12-27 · 安卓版本清单已同步 v0.04 和 web-3
 > `main` 的 [同步工作流](../.github/workflows/update-index.yml) 维护 `codex/updates` 分支根目录的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。公开下载复验与检查记录见 [[compete#更新部署]]。该分支只承载更新清单，开发仍使用 `main`。旧 APK 需先手动覆盖升级到含更新入口的客户端。
 
 > [!info] Android v0.04 · 正式发布
-> [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.04)，内置资源版本 0，可在「我的 → 关于应用 → 版本更新」下载 [资源 2](https://github.com/ppt0919/money-book/releases/tag/web-2)，完全退出后重开生效。v0.03（7、8）是历史测试包，web-1 仅适用于 v0.03。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
+> [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.04)，内置资源版本 0，可在「我的 → 关于应用 → 版本更新」下载 [资源 3](https://github.com/ppt0919/money-book/releases/tag/web-3)，完全退出后重开生效。资源 3 已加入「我的 → 检查更新」快捷入口。v0.03（7、8）是历史测试包，web-1 仅适用于 v0.03。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
 > [[compete#v0.04 变更与验证|本轮验证]] · [[live|待验收]] · [[#本地预览|Mac 预览]]
 
 ### 1.1 产品方向
 
 - 首页突出「今天还能花」，下方展示今日已花、本期余额与剩余天数。账户默认折叠，流水按天分组，储蓄进度仅在「计划」查看。正常启动进入首页，快捷入口直达记账。记账时按账本和收支类型带出上次成功保存的分类、账户与渠道，直接输金额即可保存。支出只显示 **餐饮、购物、其他**。保留历史分类 ID 和原始流水，统计按映射归类。微信、支付宝是支付渠道，实际扣款账户单独记录。
 - 生活费到账日期不固定。按实际周期和储蓄目标计算可花金额，每天把结余或超支均摊到本期剩余天数。用户示例为每月约 2,000 元、目标存 300 元，预留后可花 1,700 元。金额和周期可调，预留与实际存入分开计算。取出存款前需确认。
-- **界面和方向**。显示名称保留「小鳄有余」。保留简洁风格，不使用小鳄鱼插画与贴纸。资源 2 的[[compete#紧凑首页与快速记账|新版布局]]沿用浅绿色预算卡、彩色分类图标和四列数字键盘。悬浮窗、截屏和 OCR 已删除，不恢复支付通知监听。保留微信账单导入和周期提醒。
+- **界面和方向**。显示名称保留「小鳄有余」。保留简洁风格，不使用小鳄鱼插画与贴纸。资源 2 的[[compete#紧凑首页与快速记账|新版布局]]沿用浅绿色预算卡、彩色分类图标和四列数字键盘。资源 3 加入[[compete#统计与我的卡片布局|统计卡片和分账本个人资料]]。悬浮窗、截屏和 OCR 已删除，不恢复支付通知监听。保留微信账单导入和周期提醒。
 - **记账规则**。见 [[compete#日常使用流程]]。停用账户保留余额与历史，新增流水时隐藏。确认提前到账后才调整上期截止日。删除周期或目标只解除关联，真实流水保留。撤销单笔存取同时撤销其对应的内部转账。
 - **安卓验收**。用户已确认 v0.03 升级、自动检查、下载更新和草稿保存正常。原生异常回退和 v0.04 真机验收待做，详见 [[compete#安卓真机反馈]]。
 
@@ -88,6 +88,10 @@ updated: 2026-12-27
 > ├── 01-web/                     # ★ 前端主战场（改功能基本都在这里）
 > │   ├── index.html              # 单页外壳与五个底部入口
 > │   ├── css/app.css             # 基础样式和双主题变量
+> │   ├── css/dashboard.css       # 统计和个人页的卡片及深色模式
+> │   ├── js/stat-data.js         # 统计日期、上期比较和收支分组
+> │   ├── js/dashboard.js         # 统计图表、明细与个人页
+> │   ├── js/profile.js           # 本机头像裁剪和分账本个人资料
 > │   ├── js/entry.js · core.js   # 草稿、快速录入、分类、流水、每日额度
 > │   ├── js/plan.js              # 生活费关联收入与目标转账
 > │   ├── js/backup.js · storage.js # 导入、恢复与存储驱动
@@ -218,6 +222,8 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 - `recentCats_<ledger>_<type>`（最近分类，最多 6 个）
 - `mb.category.<type>:<ledger>`、`mb.account.<type>:<ledger>`、`mb.channel.<type>:<ledger>`（成功入账后的默认选择）
 - `moneybook.draft:<ledger>:<operation>`（新增、编辑及核对草稿）
+- `mb.charts:<ledger>`、`mb.assetHidden:<ledger>`（图表及卡片、个人页金额可见性，按账本保存在本机）
+- `mb.profile:<ledger>`（同一条本机偏好保存昵称和裁剪后的头像，兼容旧的 `mb.nickname:<ledger>`。不写入账本 JSON，删除账本成功后清理）
 - `update.failed.<APP_VERSION>`（已回退的资源序号，保留至更高版本）
 
 ### 备份兼容检查
@@ -252,6 +258,8 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 - 弹层使用 `openModal/confirmModal/promptModal`，输入过程中保留草稿。
 
 - **记账键盘**：`evalExpr()` 白名单正则 `^[0-9+\-*/.() ]+$` 防注入。
+
+- **统计和我的**。[[compete#统计与我的卡片布局|卡片布局]]共用 `Dashboard`。收支统计只读取当前账本流水，`StatData.range` 按本地日期截到今天，图表与明细共用分组。个人页的记账天数按有收支记录的日期去重。
 
 ### 账户与数据
 
