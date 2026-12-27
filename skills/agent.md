@@ -44,7 +44,8 @@ updated: 2026-12-27
 
 > [!success] 2026-12-27 · Android v0.05 已发布 · 构建号 10
 > [源码提交 5084433](https://github.com/ppt0919/money-book/commit/5084433339677e6925667aa64c31a60e5aee5533) · 优化原子岛、状态栏配色、底部手势条和输入法避让。
-> [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.05) 内置资源版本 0，含 v0.04 资源 3 的功能与[[compete#Android 系统栏适配]]。原生升级需覆盖安装。web-1 适用于 v0.03，web-2 和 web-3 适用于 v0.04。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
+> [发布页](https://github.com/ppt0919/money-book/releases/tag/v0.05) 已改为单个通用包和 `SHA256SUMS`，四个分架构附件已移除。APK 二进制、签名和构建号不变。已安装 v0.05 无需重装。[打包流程提交 0cb65f8](https://github.com/ppt0919/money-book/commit/0cb65f8)
+> [通用 APK](https://github.com/ppt0919/money-book/releases/download/v0.05/MoneyBook-v0.05-universal.apk) 内置资源版本 0，含 v0.04 资源 3 的功能与[[compete#Android 系统栏适配]]。原生升级需覆盖安装。web-1 适用于 v0.03，web-2 和 web-3 适用于 v0.04。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
 > [[compete#更新部署|发布记录]] · [[live|待验收]] · [[#本地预览|Mac 预览]]
 
 ### 1.1 产品方向
@@ -180,7 +181,7 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 ./04-scripts/build-apk.sh "${VERSION_NAME:?请先设置目标版本名}"  # versionCode 自动 +1
 ```
 
-发版前在源码同步 `APP_VERSION`，设置 `MONEYBOOK_STORE_PASSWORD` 和必要的 `MONEYBOOK_KEY_PASSWORD`。脚本同步共享前端，传入 `-PsplitAbis=true` 生成四个独立、可直接安装的 APK。脚本逐个检查证书指纹、包名、版本、原生库架构（若有）与共享脚本，全部通过后将 APK 和 `SHA256SUMS` 输出到 `05-apk/v<版本名>-<构建号>/`。同一批 APK 共用一个构建号。不含原生库时四个文件内容可能相同，仍按四种架构分别输出。开发调试默认生成单包。详见 [[compete#安卓分架构打包]]。
+发版前在源码同步 `APP_VERSION`，设置 `MONEYBOOK_STORE_PASSWORD` 和必要的 `MONEYBOOK_KEY_PASSWORD`。脚本同步共享前端并构建一个通用 APK，检查证书指纹、包名、版本、ZIP、原生库架构（若有）与共享脚本。输出为 `05-apk/v<版本名>-<构建号>/MoneyBook-v<版本名>-universal.apk` 和 `SHA256SUMS`。无需选择 CPU 架构。
 
 ---
 
