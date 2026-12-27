@@ -42,7 +42,8 @@ updated: 2026-12-27
 
 **Android v0.05**，正式包名 `com.kern.moneybook`，`versionCode 10`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
-> [!info] Android v0.05 · 构建号 10
+> [!success] 2026-12-27 · Android v0.05 已发布 · 构建号 10
+> [源码提交 5084433](https://github.com/ppt0919/money-book/commit/5084433339677e6925667aa64c31a60e5aee5533) · 优化原子岛、状态栏配色、底部手势条和输入法避让。
 > [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.05) 内置资源版本 0，含 v0.04 资源 3 的功能与[[compete#Android 系统栏适配]]。原生升级需覆盖安装。web-1 适用于 v0.03，web-2 和 web-3 适用于 v0.04。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
 > [[compete#更新部署|发布记录]] · [[live|待验收]] · [[#本地预览|Mac 预览]]
 
@@ -285,7 +286,7 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 ## 7. 安卓发版
 
 > [!warning] 用户明确要求发布时使用 [moneybook-release](moneybook-release/SKILL.md)
-> 仅打包时交付本地文件。发布 APK 或资源更新时按 Skill 执行，仓库为 [ppt0919/money-book](https://github.com/ppt0919/money-book)，源码分支为 `main`。所有检查均在公开之前完成。发布成功即结束，不做发布后检验。
+> 仅打包时交付本地文件。发布 APK 或资源更新时按 Skill 执行，仓库为 [ppt0919/money-book](https://github.com/ppt0919/money-book)，源码分支为 `main`。所有检查均在公开之前完成。每次发布 APK 或 Web 小更新成功后，用发布参数及成功响应同步本文件的版本信息和发布记录，单独提交并推送文档。不要做发布后检验。
 
 [同步工作流](../.github/workflows/update-index.yml) 自动维护 `codex/updates` 分支上的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。不要等待或查询同步状态。
 

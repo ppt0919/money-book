@@ -1,6 +1,6 @@
 ---
 name: moneybook-release
-description: 在小鳄有余 money-book 项目打包签名 Android APK、发布 GitHub 正式版或发布签名 Web 小更新时使用。区分仅打包和公开发布。所有检查在发布前完成，发布成功即结束。
+description: 在小鳄有余 money-book 项目打包签名 Android APK、发布 GitHub 正式版或发布签名 Web 小更新时使用。区分仅打包和公开发布。所有检查在发布前完成，发布成功后同步 skills/agent.md，不做发布后检验。
 ---
 
 # 小鳄有余发布
@@ -30,8 +30,12 @@ python3 "$RELEASE" publish "$NOTES_FILE"
 
 使用 `node 04-scripts/resources-mac.mjs check`，再用 `node 04-scripts/resources-mac.mjs sign "$N" "$NOTES"`。发布前核对 `release/web.zip` 与 `release/description.md` 的目标原生版本、序号、签名和 SHA-256。用匹配的旧客户端模拟升级。推送对应源码后，创建 `web-N` 草稿，正文保留完整签名行，上传 `web.zip` 并核对草稿。以 `make_latest=false` 公开，保留 APK 的最新正式版位置。
 
-## 公开即结束
+## 发布成功后同步 agent.md
 
-公开草稿的写请求是最后一步。成功后直接回复版本、下载链接及必要的安装提示。**不再执行任何发布后检验**，包括回下载、重算摘要、查询 Release 或标签、探测更新、读取清单、轮询 CI 和等待同步。`.github/workflows/update-index.yml` 自动维护 `codex/updates` 上的 `android.json`。不要宣称已验证同步或真机效果。
+公开草稿的写请求是最后一次 Release 请求。GitHub 返回成功后，**每次都要同步 `skills/agent.md`**，包括新版 APK 和 Web 小更新。直接使用本次发布参数、提交 SHA 和成功响应，禁止为写文档重新查询线上状态。
+
+1. 更新文档的 `updated` 和「项目现状与已确认方向」，写入发布日期、发布页链接、对应源码提交及主要改动。APK 更新 `baseline`、原生版本、构建号和内置资源版本。小更新保留原生基线，注明适用的 APK 版本和 `web-N`。
+2. 仅提交并推送本次文档同步到 `origin/main`，保留指向发布源码的原标签。文档同步失败时说明具体状态，单独补同步，禁止重复发布。
+3. 回复版本、下载链接、安装提示及文档同步结果。**不做发布后检验**，包括回下载、重算摘要、查询 Release 或标签、探测更新、读取清单、轮询 CI 和等待同步。`.github/workflows/update-index.yml` 自动维护 `codex/updates` 上的 `android.json`。不要宣称已验证同步或真机效果。
 
 公开请求超时或结果不明时，说明状态未知，停止自动重试和查询。明确失败时保留草稿，修复失败原因后再继续。用户之后单独要求排查时再执行相应检查。
