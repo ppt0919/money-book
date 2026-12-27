@@ -324,19 +324,9 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .modal-title { font-size: 18px; font-weight: 700; }
 .modal-close { width: 32px; height: 32px; border-radius: 50%; background: var(--bg2); color: var(--muted); font-size: 18px; display: flex; align-items: center; justify-content: center; }
 
-/* 统计 */
-.stat-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
-.stat-card { background: var(--card); border-radius: 14px; padding: 16px; }
-.stat-card .lbl { font-size: 12px; color: var(--muted); }
-.stat-card .val { font-size: 22px; font-weight: 800; margin-top: 6px; }
 .seg { display: flex; background: var(--bg2); border-radius: 10px; padding: 3px; margin-bottom: 16px; }
 .seg button { flex: 1; padding: 8px; border-radius: 8px; font-size: 13px; color: var(--muted); }
 .seg button.active { background: var(--card2); color: var(--text); font-weight: 600; }
-.bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.bar-label { width: 68px; font-size: 13px; flex-shrink: 0; }
-.bar-track { flex: 1; height: 10px; background: var(--bg2); border-radius: 6px; overflow: hidden; }
-.bar-fill { height: 100%; border-radius: 6px; transition: width .4s; }
-.bar-val { width: 78px; text-align: right; font-size: 13px; font-weight: 600; flex-shrink: 0; }
 .cat-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 8px; }
 .cat-legend span { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
 .dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
@@ -784,13 +774,7 @@ button, .tab, .keypad button, .cat-cell, .chip, a { touch-action: manipulation; 
 .view { padding-bottom: calc(66px + var(--safe-bottom)); }
 
 /* Category and account drill-down */
-.stat-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.stat-card .val,.modal-title { overflow-wrap:anywhere; min-width:0; }
-.stat-breakdown .bar-row { width:100%; text-align:left; margin:0; min-height:46px; }
-.stat-breakdown .bar-fill { display:block; }
-.stat-breakdown .bar-row[aria-expanded=true] { color:var(--green-d); }
-.stat-breakdown .bar-val { width:auto; max-width:46%; overflow-wrap:anywhere; }
-.stat-breakdown .bar-label { font-weight:600; }
+.modal-title { overflow-wrap:anywhere; min-width:0; }
 .account-link { text-align:left; min-width:0; }
 .balance-summary { display:grid; gap:6px; overflow-wrap:anywhere; }
 .balance-summary b { font-size:24px; }

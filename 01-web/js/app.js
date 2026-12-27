@@ -386,7 +386,6 @@ let activeTab = 'home';
 let viewRows;
 
 async function switchTab(tab) {
-  if(tab!=='stats')statCategory=null;
   activeTab = tab;
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('ledgerName').textContent = currentLedger().name;
@@ -396,7 +395,7 @@ async function switchTab(tab) {
 function render() {
   const view = document.getElementById('view');
   const app = document.getElementById('app');
-  const key = JSON.stringify([activeTab,db.currentLedger,statMode,statRange,statCategory]);
+  const key = JSON.stringify([activeTab,db.currentLedger,activeTab==='stats' && Dashboard.pageKey()]);
   const same = view.dataset.page === key;
   const limit = same && view.scrollTop > 0 ? Math.max(60,view.querySelectorAll('#viewRows [data-tx]').length) : 60;
   if (!same) view.scrollTop = 0;
@@ -409,9 +408,9 @@ function render() {
     document.getElementById('ledgerName').textContent = ledger.name;
   }
   if (activeTab === 'home') view.innerHTML = renderHome();
-  else if (activeTab === 'stats') view.innerHTML = renderStats();
+  else if (activeTab === 'stats') view.innerHTML = Dashboard.stats();
   else if (activeTab === 'accounts') view.innerHTML = renderAccounts();
-  else if (activeTab === 'me') view.innerHTML = renderMe();
+  else if (activeTab === 'me') view.innerHTML = Dashboard.me();
   else if (activeTab === 'plan') view.innerHTML = renderPlan();
   else if (activeTab === 'allowance') view.innerHTML = renderAllowance();
   else if (activeTab === 'budget') view.innerHTML = renderBudget();
@@ -478,10 +477,6 @@ function renderHomeAllowanceCard(period, txs) {
   </div>`;
 }
 
-/* ---------- 统计 ---------- */
-let statMode = 'expense';
-let statRange = 'month';
-let statCategory = null;
 let allowanceViewId = null; // 生活费：当前查看的周期 id
 
 // 首页：账户余额概览（无账户则不显示）
@@ -508,109 +503,6 @@ function renderHomeAccountsCard() {
         <button class="acct-home-more" data-goto-accounts>管理账户 ${ledgerIcon('next',14)}</button>
       </div>
     </div>`;
-}
-
-// 统计页顶部分段：支出 / 收入 / 好物账
-function statsModeSeg() {
-  const m = statMode;
-  return `<div class="seg" id="statMode">
-      <button data-mode="expense" class="${m === 'expense' ? 'active' : ''}">支出分析</button>
-      <button data-mode="income" class="${m === 'income' ? 'active' : ''}">收入分析</button>
-      <button data-mode="asset" class="${m === 'asset' ? 'active' : ''}">好物账</button>
-    </div>`;
-}
-
-function renderStats() {
-  if (statMode === 'asset') return statsModeSeg() + renderAssets();
-  const lid = db.currentLedger;
-  const now = new Date();
-  const curMonth = todayStr().slice(0, 7);
-  const curYear = todayStr().slice(0, 4);
-  let tx = ledgerTx(lid);
-  let rangeLabel = '';
-  if (statRange === 'period') {
-    const p = currentAllowance();
-    if (p) {
-      tx = tx.filter(t => t.date >= p.startDate && t.date <= p.endDate);
-      rangeLabel = `${p.startDate.slice(5)}~${p.endDate.slice(5)}`;
-    } else {
-      // 没有生活费周期时，"本周期"回退为"本月"，避免空档
-      tx = tx.filter(t => monthOf(t.date) === curMonth);
-      rangeLabel = '未开生活费周期·按本月';
-    }
-  } else if (statRange === 'month') {
-    tx = tx.filter(t => monthOf(t.date) === curMonth);
-  } else {
-    tx = tx.filter(t => t.date.slice(0, 4) === curYear);
-  }
-  tx = tx.filter(t => t.type === statMode);
-
-  const total = tx.reduce((s, t) => s + t.amount, 0);
-  const byCat = Object.create(null);
-  tx.forEach(t => { groupSpending(byCat, t); });
-  const rows = Object.keys(byCat).map(id => ({ cat: getCat(statMode, id), amt: byCat[id] }))
-    .sort((a, b) => b.amt - a.amt);
-
-  // 日均
-  let days = 1;
-  if (statRange === 'period') {
-    const p = currentAllowance();
-    if (p) {
-      const start = new Date(p.startDate + 'T00:00:00');
-      const endD = new Date(p.endDate + 'T00:00:00');
-      const todayD = new Date(todayStr() + 'T00:00:00');
-      const upto = todayD < endD ? todayD : endD;
-      days = Math.max(1, Math.round((upto - start) / 864e5) + 1);
-    } else {
-      days = now.getDate(); // 没开生活费周期时按本月算
-    }
-  } else if (statRange === 'month') days = now.getDate();
-  else {
-    days = Math.round((new Date(curYear,now.getMonth(),now.getDate())-new Date(curYear,0,1))/864e5)+1;
-  }
-  const avg = total / days;
-  const maxAmt = rows.length ? rows[0].amt : 0;
-
-  let barsHtml = '';
-  if (rows.length === 0) {
-    const emptyLabel = statRange === 'period' ? (currentAllowance() ? '本周期' : '本月') : (statRange === 'month' ? '本月' : '本年');
-    barsHtml = `<div class="empty"><div class="big">—</div><p>${emptyLabel}暂无${statMode === 'expense' ? '支出' : '收入'}数据</p></div>`;
-  } else {
-    barsHtml = rows.map(r => {
-      const pct = maxAmt ? (r.amt / maxAmt * 100) : 0;
-      return `
-        <button class="bar-row" data-stat-cat="${escapeHtml(r.cat.id)}" aria-expanded="${statCategory===r.cat.id}">
-          <span class="bar-label">${catDot(r.cat)} ${escapeHtml(r.cat.name)}</span>
-          <span class="bar-track"><span class="bar-fill" style="width:${pct}%;background:${r.cat.color}"></span></span>
-          <span class="bar-val">¥${fmtMoney(r.amt)}</span>
-          <span aria-hidden="true">${statCategory===r.cat.id?'⌄':'›'}</span>
-        </button>`;
-    }).join('');
-  }
-
-  const selected=rows.find(r=>r.cat.id===statCategory);
-  const details=selected?tx.filter(t=>getCat(t.type,t.categoryId).id===statCategory).sort(byNewest):[];
-  if (selected) viewRows = {rows:details, format:t=>flowRow(t)};
-  const typeLabel = statMode === 'expense' ? '支出' : '收入';
-  return `
-    ${statsModeSeg()}
-    <div class="seg" id="statRange">
-      <button data-range="period" class="${statRange === 'period' ? 'active' : ''}">本周期</button>
-      <button data-range="month" class="${statRange === 'month' ? 'active' : ''}">本月</button>
-      <button data-range="year" class="${statRange === 'year' ? 'active' : ''}">本年</button>
-    </div>
-    <div class="stat-cards">
-      <div class="stat-card"><div class="lbl">总${typeLabel}${rangeLabel ? ' · ' + escapeHtml(rangeLabel) : ''}</div><div class="val" style="color:${statMode === 'expense' ? 'var(--red)' : 'var(--green)'}">¥${fmtMoney(total)}</div></div>
-      <div class="stat-card"><div class="lbl">日均${typeLabel}</div><div class="val">¥${fmtMoney(avg)}</div></div>
-    </div>
-    <div class="section-head"><span class="section-title">分类明细</span></div>
-    <div class="card stat-breakdown">${barsHtml}</div>
-    ${selected?`<section class="stat-detail">
-      <div class="section-head"><b>${escapeHtml(selected.cat.name)} · ${details.length} 笔</b>
-        <button id="closeStatsList" class="btn-mini">收起</button></div>
-      <div class="card" id="viewRows"></div>
-    </section>`:''}
-  `;
 }
 
 /* ===================== 好物账（日均成本） =====================
@@ -1153,41 +1045,6 @@ function renderRecurring() {
 }
 
 /* ---------- 账户（主标签页） ---------- */
-/* ---------- 我的（账户 + 设置 聚合页） ---------- */
-function renderMe() {
-  const accts = ledgerAccounts();
-  const pref = getThemePref();
-  const themeName = ({ light: '极简白', dark: '暗夜墨', auto: '跟随系统' })[pref] || '跟随系统';
-  const row = (nav, title, desc, val) => `
-    <div class="settings-row" data-me-nav="${nav}">
-      <div class="settings-row-main">
-        <div class="settings-row-title">${title}</div>
-        <div class="settings-row-desc">${desc}</div>
-      </div>
-      <div class="settings-row-val">${val ? escapeHtml(val) : ''}<span class="chev">›</span></div>
-    </div>`;
-  return `
-    <div class="acct-page">
-      <div class="acct-scroll">
-        <div class="section-head"><span class="section-title">账户</span><span class="section-sub">共 ${accts.length} 个 · 总资产 ¥${fmtMoney(totalAssets())}</span></div>
-        <div class="settings-menu" style="margin-top:2px">
-          ${row('accounts', '账户管理', '查看 / 添加账户、账户间转账、对账', '')}
-        </div>
-        <div class="section-head"><span class="section-title">设置</span></div>
-        <div class="settings-menu" style="margin-top:2px">
-          ${row('theme', '主题外观', '浅色 / 暗色 / 跟随系统', themeName)}
-          ${row('ai', 'AI 记账', 'DeepSeek 对话式记账', '')}
-          ${row('wxBill', '导入微信账单', '选择 CSV 文件，按交易单号去重', '')}
-          ${row('recurring', '周期账单', '房租 / 订阅 / 还款等固定支出', '')}
-          ${row('notify', '周期账单提醒', '到期弹通知提醒', '')}
-          ${row('backup', '数据备份与恢复', '导出 / 导入 / 清空', '')}
-          ${row('about', '关于应用', '版本号与说明', '')}
-        </div>
-        <div class="settings-foot" style="text-align:center;padding:16px 0 4px;color:var(--muted);font-size:12px">${escapeHtml(APP_NAME)} · 账本保存在本机，在线 AI 按需联网</div>
-      </div>
-    </div>`;
-}
-
 function renderAccounts() {
   const accts = ledgerAccounts();
   let html = `<div class="acct-page">`;
@@ -1224,28 +1081,7 @@ function attachViewEvents() {
   const inbox=document.getElementById('reviewPay');
   if(inbox) inbox.onclick=openInbox;
   const view = document.getElementById('view');
-  const meNav = view.querySelectorAll('[data-me-nav]');
-  meNav.forEach(el => el.addEventListener('click', () => openSettings(el.dataset.meNav)));
-
-  // 统计模式切换
-  const sm = document.getElementById('statMode');
-  if (sm) sm.addEventListener('click', e => {
-    const b = e.target.closest('[data-mode]');
-    if (b) { statCategory=null; statMode = b.dataset.mode; render(); }
-  });
-  const sr = document.getElementById('statRange');
-  if (sr) sr.addEventListener('click', e => {
-    const b = e.target.closest('[data-range]');
-    if (b) { statCategory=null; statRange = b.dataset.range; render(); }
-  });
-
-  view.querySelectorAll('[data-stat-cat]').forEach(b=>b.onclick=()=>{
-    statCategory=statCategory===b.dataset.statCat?null:b.dataset.statCat;
-    render();
-    view.querySelector('.stat-detail')?.scrollIntoView({block:'nearest'});
-  });
-  const collapse=view.querySelector('#closeStatsList');
-  if(collapse)collapse.onclick=()=>{statCategory=null;render();};
+  if (activeTab === 'stats' || activeTab === 'me') Dashboard.bind(view);
   const accountsToggle=view.querySelector('#homeAccounts');
   if(accountsToggle) accountsToggle.onclick=()=>{
     const list=view.querySelector('#homeAccountList');
@@ -1254,7 +1090,7 @@ function attachViewEvents() {
   };
   view.querySelectorAll('[data-flow]').forEach(b=>b.onclick=()=>openAccountFlow(b.dataset.flow));
   // 编辑交易
-  view.querySelectorAll('[data-tx]').forEach(el => el.addEventListener('click', () => openTxDetail(el.dataset.tx)));
+  view.querySelectorAll('.plan-linked[data-tx]').forEach(el => el.addEventListener('click', () => openTxDetail(el.dataset.tx)));
   // 预算编辑
   view.querySelectorAll('[data-budget]').forEach(el => el.addEventListener('click', () => openBudgetForm(el.dataset.budget)));
   // 周期账单操作
@@ -1678,7 +1514,7 @@ function openLedgerPicker() {
     </div>
   `);
   modalRoot.querySelectorAll('[data-ledger]').forEach(el => el.addEventListener('click', async () => {
-    statCategory=null; allowanceViewId=null;
+    allowanceViewId=null;
     db.currentLedger = el.dataset.ledger; if (!await save()) return false; closeModal(); render();
   }));
   document.getElementById('newLedgerBtn').addEventListener('click', () => {
@@ -1739,7 +1575,10 @@ function openManageLedgers() {
         for(const key of ['recurring','savingsGoals','allowancePeriods','assets','transfers','accounts'])
           db[key]=db[key].filter(r=>r.ledgerId!==id);
         if (db.currentLedger === id) db.currentLedger = db.ledgers[0].id;
-        if (!await save()) return false; forgetLedgerDrafts(id); closeModal(); render(); toast('已删除');
+        if (!await save()) return false;
+        forgetLedgerDrafts(id);
+        LedgerProfile.forget(id);
+        closeModal(); render(); toast('已删除');
       }
     });
   }));
@@ -1749,6 +1588,8 @@ function openManageLedgers() {
 /* 设置采用"主页菜单 + 子页面"的多界面结构：主页列出入口，点进各自独立子页，子页左上角可返回。 */
 function openSettings(page) {
   if (typeof page !== 'string') page = 'home';   // 兼容直接作为事件处理器调用
+  if (page === 'ledgers') return openLedgerPicker();
+  if (page === 'updates') return Updates.page();
   if (page === 'theme') return settingsThemePage();
   if (page === 'ai') return settingsAIPage();
   if (page === 'wxBill') return settingsWxBillPage();
@@ -1770,7 +1611,7 @@ function settingsShell(title, bodyHtml) {
      </div>` + bodyHtml
   );
   const back = document.getElementById('settingsBack');
-  if (back) back.addEventListener('click', () => openSettings('home'));
+  if (back) back.addEventListener('click', () => activeTab === 'me' ? closeModal() : openSettings('home'));
 }
 
 /* 设置主页：菜单入口 */
@@ -2022,6 +1863,7 @@ function settingsThemePage() {
     if (!opt) return;
     const val = opt.dataset.themeVal;
     setThemePref(val);
+    if (activeTab === 'me') render();
     modalRoot.querySelectorAll('.theme-opt').forEach(el => {
       const on = el.dataset.themeVal === val;
       el.classList.toggle('active', on);
@@ -2235,9 +2077,11 @@ function fillRecurringNotifySection() {
         if(sw.checked && (await Platform.plugins.LocalNotifications.requestPermissions()).display!=='granted'){
           sw.checked=false;
           Platform.bridge.setRecurringNotifyEnabled(false);
+          if(activeTab==='me')render();
           return toast('请在系统设置里允许发送周期提醒');
         }
         Platform.bridge.setRecurringNotifyEnabled(sw.checked);
+        if(activeTab==='me')render();
         toast(sw.checked ? '已开启到期提醒' : '已关闭到期提醒');
       } catch {sw.checked=!sw.checked;toast('无法设置提醒');}
     });
@@ -3039,7 +2883,7 @@ async function init() {
 
   // Service Worker
   if (!Platform.native && !window.__MB_DEV && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=64').catch(err => console.warn('SW register failed',err));
+    navigator.serviceWorker.register('sw.js?v=66').catch(err => console.warn('SW register failed',err));
   }
   Platform.ready();
   Updates.init();

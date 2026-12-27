@@ -88,7 +88,8 @@ test('同日 145 笔分段加载，日小计、分类和账户全额统计，末
   assert.match(await p.textContent('[data-tx=t0]'),/改过的午饭/);
   await p.click('[data-tab=stats]');await p.click('[data-stat-cat=food]');
   assert.match(await p.textContent('.stat-cards'),/145\.00/);
-  await all('#view');
+  await all('.modal-sheet');
+  await p.click('.stat-detail [data-close]');
   await p.click('[data-tab=home]');await p.click('#homeAccounts');await p.click('[data-flow=a]');
   assert.match(await p.textContent('.balance-summary'),/355\.00/);
   await all('.modal-sheet');
