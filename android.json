@@ -32,6 +32,15 @@
           "name": "web.zip"
         }
       ]
+    },
+    {
+      "tag_name": "web-4",
+      "body": "新增轻柔动效。切换页面、展开账户、切换统计图表时过渡更自然。记账面板平滑展开，保存后可看到可用金额变化、新账单和撤销按钮。跟随系统的减少动态效果设置。下载完成后请完全退出应用，再重新打开。\n\nmoneybook-0.05:eyJhcHAiOiJjb20ua2Vybi5tb25leWJvb2siLCJ0YXJnZXQiOiJhbmRyb2lkIiwibmF0aXZlIjoiMC4wNSIsInNjaGVtYSI6MiwidHlwZSI6InJlc291cmNlcyIsImJ1aWxkIjo0LCJzaGEyNTYiOiJhYTkzODljZjEyOGE4ZTBmYzc5MjllZmJlZjU5YWVmZDg4ZGUxODBiZjBmZmQ4NzFmM2Q5MjA2ZjEzMTFhNDAyIiwibm90ZXMiOiLmlrDlop7ovbvmn5TliqjmlYjjgILliIfmjaLpobXpnaLjgIHlsZXlvIDotKbmiLfjgIHliIfmjaLnu5/orqHlm77ooajml7bov4fmuKHmm7Toh6rnhLbjgILorrDotKbpnaLmnb/lubPmu5HlsZXlvIDvvIzkv53lrZjlkI7lj6/nnIvliLDlj6/nlKjph5Hpop3lj5jljJbjgIHmlrDotKbljZXlkozmkqTplIDmjInpkq7jgILot5/pmo/ns7vnu5/nmoTlh4/lsJHliqjmgIHmlYjmnpzorr7nva7jgILkuIvovb3lrozmiJDlkI7or7flrozlhajpgIDlh7rlupTnlKjvvIzlho3ph43mlrDmiZPlvIDjgIIiLCJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vcHB0MDkxOS9tb25leS1ib29rL3JlbGVhc2VzL2Rvd25sb2FkL3dlYi00L3dlYi56aXAifQ==.+jVvTaj7cn0MRI//WKk7nel7dENHAm3TJJA1gRj1ugSoea7gUUKhvbG226+XUkEzMPcXTcOT7vNICtJXFdlOeQ==",
+      "assets": [
+        {
+          "name": "web.zip"
+        }
+      ]
     }
   ]
 }
