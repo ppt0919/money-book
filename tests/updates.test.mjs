@@ -8,7 +8,7 @@ test('安卓资源签名、兼容性、Wi-Fi、校验和、冷启动与禁止自
   const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const pub=publicKey.export({type:'spki',format:'der'}).toString('base64');
   const js=readFileSync('01-web/js/updates.js','utf8').replace('__MONEYBOOK_PUBLIC_KEY__',pub);
-  const storage=new Map([['update.download','on']]);
+  const storage=new Map();
   const localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
   const native=readFileSync('01-web/js/app.js','utf8').match(/const APP_VERSION = '([\d.]+)'/)[1];
   const base={app:'com.kern.moneybook',target:'android',native,schema:2,type:'resources',
@@ -33,7 +33,14 @@ test('安卓资源签名、兼容性、Wi-Fi、校验和、冷启动与禁止自
     raw=invalid;await api.check(true);
   }
   assert.equal(downloads,0);
-  raw=manifest();await api.check(true);
+  raw=manifest();
+  storage.set('update.download','off');
+  await api.check(true);assert.equal(downloads,0);
+  storage.delete('update.download');
+  storage.set('update.wifi','off');
+  await api.check(true);assert.equal(downloads,0);
+  storage.delete('update.wifi');
+  await api.check(true);
   assert.equal(downloads,1);
   assert.equal(await api.activate(),false);
   bundle.checksum=base.sha256;

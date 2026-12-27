@@ -342,6 +342,8 @@ test('轻柔动效不阻塞快速切页、开合、记账与撤销，真实金�
   await p.waitForFunction(()=>!writing&&!document.querySelector('[data-counter]'));
   assert.equal(await p.textContent('.summary-balance span'),initial);
   assert.equal(await p.locator('.rec-item').count(),count);
+  // Let the previous save/undo feedback finish before counting new reduced-motion effects.
+  await p.waitForFunction(()=>document.getAnimations().length===0);
   await p.emulateMedia({reducedMotion:'reduce'});
   assert.deepEqual(await p.evaluate(async()=>{
     await switchTab('stats');

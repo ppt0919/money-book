@@ -274,3 +274,39 @@
   .portrait { width:122px; margin:14px auto 10px; }
   .profile-actions { margin:7px 0 12px; }
 }
+
+/* 版本更新 */
+.updates { --update-accent:#007957; --update-muted:#586b64; font-size:14px; line-height:1.55; }
+[data-theme=dark] .updates { --update-accent:#6bdfbb; --update-muted:#adbbb7; }
+.updates .card { padding:14px 16px; }
+.updates small { display:block; font-size:12px; color:var(--update-muted); }
+.updates .btn-primary { background:#008460; }
+.updates .btn:disabled { opacity:.55; }
+.updates .update-current { background:linear-gradient(125deg,#09b9841c,#09b98409),var(--bg); }
+.update-current > div:first-child, .update-options label, .update-progress {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.update-current strong { font-size:16px; }
+.update-current .btn { flex:none; padding:10px 13px; font-size:14px; }
+.update-current small { margin-top:6px; }
+.update-current [role=status]:not(:empty) { color:var(--update-accent); margin-top:8px; font-weight:600; }
+.update-notes { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0; }
+.update-details .btn-primary, .update-progress { margin:12px 0 0; }
+.update-details .btn:not(.btn-primary) { background:transparent; color:var(--update-accent); margin-top:4px; }
+.update-details .btn.btn-ghost[data-close] { color:var(--update-muted); }
+.update-details:has(#releasePage) .btn:not(.btn-primary) { width:48%; padding-inline:4px; }
+.update-progress { color:var(--update-accent); margin-bottom:6px; }
+.update-progress progress { flex:1; width:0; height:8px; border:0; border-radius:8px; overflow:hidden; accent-color:var(--update-accent); }
+.update-progress progress::-webkit-progress-bar { background:var(--border); }
+.update-progress progress::-webkit-progress-value { background:var(--update-accent); }
+.updates .update-options { padding-block:3px; }
+.update-options label { min-height:50px; cursor:pointer; }
+.update-options label + label { border-top:1px solid var(--border); }
+.update-options input { appearance:none; flex:none; width:42px; height:24px; padding:3px; margin:0; border:0; border-radius:14px; background:#89968f; }
+.update-options input::before { content:""; display:block; width:18px; height:18px; background:white; border-radius:50%; }
+.update-options input:checked { background:#008460; }
+.update-options input:checked::before { transform:translateX(18px); }
+.update-options input:disabled { opacity:.45; }
+@media (prefers-reduced-motion:no-preference) {
+  .update-options input::before { transition:transform .16s ease-out; }
+}

@@ -347,3 +347,69 @@ test('模拟更新插件跨页面激活，确认版本，启动失败退回后�
   assert.equal(await p.textContent('#amountShow'),'28+');
   assert.equal(await p.inputValue('#noteInput'),'测试中的午饭');
 });
+
+test('新版通用包显示大小，只在备份成功后打开固定仓库的直链',async t=>{
+  const p=await fixture(t,old,'',{viewport:{width:320,height:568}},true);
+  const tag=await p.evaluate(()=>'v'+APP_VERSION+'.1');
+  const name='MoneyBook-'+tag+'-universal.apk';
+  await p.route('https://api.github.com/**',r=>r.fulfill({json:[{tag_name:tag,body:'更新说明 <b>原文</b>',
+    assets:[{name,size:5242880,browser_download_url:'https://example.com/other.apk'}]}]}));
+  await p.evaluate(async()=>{Updates.page();await Updates.check(true);window.open=url=>window.opened=url;});
+  assert.match(await p.innerText('.update-details'),/5.00 MB/);
+  assert.equal(await p.innerText('.update-notes'),'更新说明 <b>原文</b>');
+  assert.equal(await p.evaluate(()=>document.querySelector('.modal-sheet').scrollWidth<=innerWidth),true);
+  await p.evaluate(()=>window.failWrite=true);
+  await p.click('#installUpdate');
+  await p.waitForFunction(()=>document.querySelector('.updates [role=status]').textContent.includes('本地备份失败'));
+  assert.equal(await p.evaluate(()=>window.opened),undefined);
+  await p.evaluate(()=>window.failWrite=false);
+  await p.click('#installUpdate');
+  await p.waitForFunction(()=>window.opened);
+  assert.equal(await p.evaluate(()=>window.opened),'https://github.com/ppt0919/money-book/releases/download/'+tag+'/'+name);
+  await p.click('#releasePage');
+  await p.waitForFunction(()=>window.opened.includes('/tag/'));
+});
+
+test('小更新等待 Wi-Fi，按插件进度展示，离开后继续，失败可重试',async t=>{
+  const p=await fixture(t,old,'',{},true);
+  const {publicKey,privateKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const pub=publicKey.export({type:'spki',format:'der'}).toString('base64');
+  const script=await readFile('01-web/js/updates.js','utf8');
+  const native=await p.evaluate(()=>APP_VERSION);
+  const data=Buffer.from(JSON.stringify({native,app:'com.kern.moneybook',schema:2,target:'android',type:'resources',
+    build:8,url:'https://github.com/ppt0919/money-book/releases/download/web-8/web.zip',sha256:'f'.repeat(64),notes:'更新测试'}));
+  const raw=data.toString('base64')+'.'+sign('sha256',data,{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
+  await p.route('**/js/updates.js*',route=>route.fulfill({contentType:'text/javascript',body:script.replace('__MONEYBOOK_PUBLIC_KEY__',pub)}));
+  await p.route('**/js/platform.js*',async route=>route.fulfill({contentType:'text/javascript',body:`
+    window.net='cellular';
+    Capacitor.Plugins.Network.getStatus=async()=>({connected:true,connectionType:net});
+    Capacitor.Plugins.CapacitorUpdater={
+      notifyAppReady:async()=>{},
+      addListener:(name,fn)=>{handlers[name]=fn;},
+      download:({version,checksum})=>new Promise(resolve=>{
+        handlers.download({percent:37,bundle:{version}});
+        window.finish=success=>resolve({id:'test',checksum:success?checksum:'bad'});
+      })
+    };`+await readFile('01-web/js/platform.js','utf8')}));
+  await p.route('https://api.github.com/**',route=>route.fulfill({json:[
+    {tag_name:'web-8',assets:[{name:'web.zip',size:327680}],body:'moneybook-'+native+':'+raw}]}));
+  await p.reload();await p.waitForSelector('#app[data-screen]');
+  await p.evaluate(async()=>{Updates.page();localStorage.setItem('update.auto','on');await Updates.check(true);});
+  assert.match(await p.innerText('.updates'),/等待连接 Wi-Fi/);
+  assert.equal(await p.isChecked('#download'),true);
+  await p.evaluate(()=>{window.net='wifi';handlers.networkStatusChange();});
+  await p.waitForSelector('#updateProgress[value="37"]');
+  assert.match(await p.innerText('.update-details'),/320 KB/);
+  await p.click('.update-details [data-close]');
+  await p.click('#addBtn');await keys(p,'12');await p.click('[data-k=save]');await stable(p);
+  await p.evaluate(()=>{handlers.download({percent:62});Updates.page();});
+  assert.equal(await p.innerText('#updatePercent'),'62%');
+  await p.evaluate(()=>finish(false));
+  await p.waitForSelector('#installUpdate');
+  assert.equal(await p.innerText('#installUpdate'),'重新下载');
+  await p.click('#installUpdate');await p.waitForSelector('#updateProgress');
+  await p.evaluate(()=>finish(true));
+  await p.waitForFunction(()=>localStorage.getItem('update.pending'));
+  assert.match(await p.innerText('.updates'),/已验证资源 8/);
+  assert.equal(await p.evaluate(()=>db.transactions.length),3);
+});

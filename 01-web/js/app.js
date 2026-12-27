@@ -2888,7 +2888,7 @@ async function init() {
 
   // Service Worker
   if (!Platform.native && !window.__MB_DEV && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=68').catch(err => console.warn('SW register failed',err));
+    navigator.serviceWorker.register('sw.js?v=69').catch(err => console.warn('SW register failed',err));
   }
   Platform.ready();
   Updates.init();
