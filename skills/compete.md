@@ -106,7 +106,7 @@ updated: 2026-12-27
 
 > [!info] Android v0.05 · 构建号 10
 > [发布页](https://github.com/ppt0919/money-book/releases/tag/v0.05) · [源码](https://github.com/ppt0919/money-book/tree/v0.05) · [发布 Skill](moneybook-release/SKILL.md)
-> 四个架构分别提供签名 APK。签名、版本、资源和附件检查放在发布前。公开后不复验下载或清单同步。
+> [通用 APK](https://github.com/ppt0919/money-book/releases/download/v0.05/MoneyBook-v0.05-universal.apk) 适用于四种架构。原先四份 APK 与通用包逐字节一致，已安装 v0.05 无需重装。签名、版本、资源和附件检查放在发布前。公开后不复验下载或清单同步。
 
 
 > [!success] 2026-12-27 · v0.04 资源 3
@@ -140,6 +140,9 @@ updated: 2026-12-27
 - 生产资源私钥保存在本机钥匙串。通过 [独立发布流程](https://github.com/ppt0919/money-book/actions/runs/51018154350) 发布了 [web-1](https://github.com/ppt0919/money-book/releases/tag/web-1)。已回下载比对 ZIP，确认公网清单包含 web-1。在模拟原生桥下使用实际 APK 脚本验证发现更新、签名校验、重启激活和不重复下载。真机已验证范围见 [[#安卓真机反馈]]。
 
 ### 安卓分架构打包
+
+> [!info] v0.05（10）起提供一个通用 APK
+> 5,080,477 字节（4.85 MiB），没有架构专用库。打包脚本默认构建通用包，发布脚本只上传 `MoneyBook-v<版本>-universal.apk` 和 `SHA256SUMS`。以下分架构说明保留作历史记录。
 
 > [!success] v0.04（9）· 四个签名 APK
 > 每个文件 5,056,081 字节（4.82 MiB）。Gradle 输出四种 ABI。已逐包验证同一签名、应用名、包名、构建号、ZIP、对齐、前端内容与更新插件。安装包不含 OCR 模型、悬浮窗服务或架构专用库。四个文件 SHA-256 一致，使用对应架构的一个即可。

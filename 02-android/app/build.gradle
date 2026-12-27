@@ -19,16 +19,6 @@ android {
     namespace 'com.kern.moneybook'
     compileSdk 35
 
-    // Release script opts in. Local development keeps a single installable APK.
-    splits {
-        abi {
-            enable = providers.gradleProperty("splitAbis").orNull == "true"
-            reset()
-            include "arm64-v8a", "armeabi-v7a", "x86", "x86_64"
-            universalApk = false
-        }
-    }
-
     defaultConfig {
         applicationId "com.kern.moneybook"     // 升级唯一身份：绝不能改
         minSdk 23

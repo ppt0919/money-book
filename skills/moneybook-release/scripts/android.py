@@ -1,4 +1,4 @@
-"""Stage four signed APKs in a GitHub draft. The publish request is terminal."""
+"""Stage one signed universal APK in a GitHub draft. The publish request is terminal."""
 import argparse
 import hashlib
 import json
@@ -10,7 +10,6 @@ import tempfile
 from urllib.parse import urlencode
 
 REPO = 'ppt0919/money-book'
-ABIS = ('arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64')
 
 
 def require(condition, message):
@@ -57,14 +56,13 @@ def sha(path):
 
 
 def stage(folder, tag, directory):
-    sums = {}
-    for abi in ABIS:
-        name = f'MoneyBook-{tag}-{abi}.apk'
-        package = folder / f'小鳄有余-{tag}-{abi}.apk'
-        sums[name] = sha(package)
-        require(f'{sums[name]}  ./{package.name}' in (folder / 'SHA256SUMS').read_text().splitlines(),
-                f'{package.name} 与构建摘要不符')
-        (directory / name).write_bytes(package.read_bytes())
+    name = f'MoneyBook-{tag}-universal.apk'
+    package = folder / name
+    (directory / name).write_bytes(package.read_bytes())
+    digest = sha(directory / name)
+    require((folder / 'SHA256SUMS').read_text().splitlines() == [f'{digest}  ./{name}'],
+            '通用 APK 与构建摘要不符')
+    sums = {name: digest}
     manifest = directory / 'SHA256SUMS'
     manifest.write_text(''.join(f'{digest}  {name}\n' for name, digest in sums.items()))
     sums[manifest.name] = sha(manifest)

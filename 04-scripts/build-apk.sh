@@ -1,6 +1,6 @@
 #!/bin/bash
 # ============================================================
-# 小鳄有余 按 CPU 架构生成四个安卓包（覆盖升级用）
+# 小鳄有余 生成一个通用安卓包（覆盖升级用）
 # 用法：  ./04-scripts/build-apk.sh 0.01        # 只指定版本名，versionCode 自动 +1
 #         ./04-scripts/build-apk.sh 0.01 10     # 同时手动指定 versionCode=10
 # ------------------------------------------------------------
@@ -63,44 +63,35 @@ GRADLE_BIN="${GRADLE_BIN:-$(dirname "$ANDROID_HOME")/gradle-8.11.1/bin/gradle}"
 export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$ANDROID_DIR/.gradle}"
 export ANDROID_USER_HOME="${ANDROID_USER_HOME:-$ANDROID_DIR/androiddir}"
 unset ANDROID_SDK_HOME
-"$GRADLE_BIN" :app:assembleRelease -PsplitAbis=true --no-daemon --max-workers=2
+"$GRADLE_BIN" :app:assembleRelease --no-daemon --max-workers=2
 
 TOOLS="$ANDROID_HOME/build-tools/34.0.0"
 mkdir -p "$ROOT/05-apk"
 STAGE=$(mktemp -d "$ROOT/05-apk/.staging-XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 APK_DIR="$ANDROID_DIR/app/build/outputs/apk/release"
-for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
-  APK="$APK_DIR/app-$ABI-release.apk"
-  # Some Gradle configurations collapse identical outputs when the app has no native code.
-  if [ ! -f "$APK" ]; then
-    APK="$APK_DIR/app-release.apk"
-    test -f "$APK" || { echo "缺少 $ABI 对应的构建产物"; exit 1; }
-    unzip -Z1 "$APK" > "$STAGE/files.txt"
-    if grep -q '^lib/[^/]*/.*\.so$' "$STAGE/files.txt"; then
-      echo "通用包包含原生库，不能替代 $ABI 分包"
-      exit 1
-    fi
-  fi
-  "$TOOLS/apksigner" verify --print-certs "$APK" > "$STAGE/cert.txt"
-  grep -Fqx 'Signer #1 certificate SHA-256 digest: 3fb12d830544c24c44e888dd46cb25bfab4c37ca24dfa0ab125ee3f4361d9d89' "$STAGE/cert.txt"
-  "$TOOLS/aapt2" dump badging "$APK" > "$STAGE/badging.txt"
-  grep -F "package: name='com.kern.moneybook' versionCode='$NEW_CODE' versionName='$NEW_NAME'" "$STAGE/badging.txt"
-  unzip -tq "$APK" > /dev/null
-  unzip -Z1 "$APK" > "$STAGE/files.txt"
-  # With no native libraries the same bytecode supports every ABI.
-  if grep -q '^lib/[^/]*/.*\.so$' "$STAGE/files.txt"; then
-    grep -Fx "native-code: '$ABI'" "$STAGE/badging.txt"
-  fi
-  for JS in app updates entry plan backup; do
-    unzip -p "$APK" "assets/public/js/$JS.js" | cmp - "$ROOT/dist/js/$JS.js"
+APK="$APK_DIR/app-release.apk"
+test -f "$APK" || { echo "缺少通用 APK"; exit 1; }
+"$TOOLS/apksigner" verify --print-certs "$APK" > "$STAGE/cert.txt"
+grep -Fqx 'Signer #1 certificate SHA-256 digest: 3fb12d830544c24c44e888dd46cb25bfab4c37ca24dfa0ab125ee3f4361d9d89' "$STAGE/cert.txt"
+"$TOOLS/aapt2" dump badging "$APK" > "$STAGE/badging.txt"
+grep -F "package: name='com.kern.moneybook' versionCode='$NEW_CODE' versionName='$NEW_NAME'" "$STAGE/badging.txt"
+unzip -tq "$APK" > /dev/null
+unzip -Z1 "$APK" > "$STAGE/files.txt"
+# Keep support for all four ABIs if a future dependency bundles native libraries.
+if grep -q '^lib/[^/]*/.*\.so$' "$STAGE/files.txt"; then
+  for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+    grep -q "^lib/$ABI/.*\.so$" "$STAGE/files.txt" || { echo "通用包缺少 $ABI 原生库"; exit 1; }
   done
-  cp "$APK" "$STAGE/小鳄有余-v${NEW_NAME}-$ABI.apk"
+fi
+for JS in app updates entry plan backup platform; do
+  unzip -p "$APK" "assets/public/js/$JS.js" | cmp - "$ROOT/dist/js/$JS.js"
 done
+cp "$APK" "$STAGE/MoneyBook-v${NEW_NAME}-universal.apk"
 rm "$STAGE/cert.txt" "$STAGE/badging.txt" "$STAGE/files.txt"
 (cd "$STAGE" && shasum -a 256 ./*.apk > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 mv "$STAGE" "$OUT"
 trap - EXIT
-echo "已生成四个独立 APK（versionCode=${NEW_CODE}）"
+echo "已生成通用 APK（versionCode=${NEW_CODE}）"
 echo "位置：$OUT"
-echo "按设备架构选择一个安装包。升级前请逐本导出账本。"
+echo "所有支持的设备使用同一安装包。升级前请逐本导出账本。"
