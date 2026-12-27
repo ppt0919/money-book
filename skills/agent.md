@@ -42,7 +42,11 @@ updated: 2026-12-27
 
 **Android v0.05**，正式包名 `com.kern.moneybook`，`versionCode 10`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
-> [!success] 2026-12-27 · Android v0.05 已发布 · 构建号 10
+> [!success] 2026-12-27 · Android v0.05 已发布 [资源 4（web-4）](https://github.com/ppt0919/money-book/releases/tag/web-4)
+> [源码提交 191a506](https://github.com/ppt0919/money-book/commit/191a506bf0d166ccb578ef0a571d21d4d5ca26b5) · [[compete#轻柔动效]]。页面切换、账户开合、统计图表、记账面板和保存反馈接入轻柔动效，遵循系统减少动态效果设置。前端缓存 `68`，原生构建号 10、数据库版本 2 不变。
+> 已装 v0.05 时，进入「我的 → 检查更新 → 立即检查」，下载并完全退出后重开。发布前验证见 [[compete#轻柔动效]]，手机体验见 [[live#待验收]]。
+
+> [!info] 2026-12-27 · Android v0.05 通用 APK · 构建号 10
 > [源码提交 5084433](https://github.com/ppt0919/money-book/commit/5084433339677e6925667aa64c31a60e5aee5533) · 优化原子岛、状态栏配色、底部手势条和输入法避让。
 > [发布页](https://github.com/ppt0919/money-book/releases/tag/v0.05) 已改为单个通用包和 `SHA256SUMS`，四个分架构附件已移除。APK 二进制、签名和构建号不变。已安装 v0.05 无需重装。[打包流程提交 0cb65f8](https://github.com/ppt0919/money-book/commit/0cb65f8)
 > [通用 APK](https://github.com/ppt0919/money-book/releases/download/v0.05/MoneyBook-v0.05-universal.apk) 内置资源版本 0，含 v0.04 资源 3 的功能与[[compete#Android 系统栏适配]]。原生升级需覆盖安装。web-1 适用于 v0.03，web-2 和 web-3 适用于 v0.04。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
@@ -247,6 +251,8 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 ## 6. 关键机制速查
 
 ### 界面与输入
+
+- **轻柔动效**。`01-web/js/motion.js` 和 `01-web/css/motion.css` 负责视觉反馈。写入成功后才播放金额变化。关闭面板时立即释放交互状态，避免在动画结束回调中保存或清除草稿。
 
 - **底部导航**：`home / stats / ＋ / plan / me`。中间「＋」调用 `openAddTx()`，计划页管理生活费周期，「我的」提供账户管理和设置入口。
 
