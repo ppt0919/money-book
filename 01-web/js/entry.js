@@ -61,6 +61,7 @@ function beginEntry(preset={}) {
 }
 function displayAmount() {
   const el=document.querySelector('#amountShow');
+  if(el.textContent && el.textContent!==(keypadExpr||'0'))Motion.digit(el);
   el.textContent=keypadExpr||'0';
   const display=el.closest('.amount-display');
   display.classList.toggle('long-amount',keypadExpr.length>8);
@@ -132,14 +133,16 @@ function renderAddTxModal(expanded=false,restored=false) {
       <div class="amount-display"><span class="cur">¥</span><span id="amountShow"></span></div>
       <button class="modal-close" data-close aria-label="关闭并保留草稿">${ledgerIcon('close',17)}</button>
     </div>
-    <div id="entryActions" hidden>
-      <button id="discard" type="button">${f.reviewId?'忽略付款':'丢弃草稿'}</button>
-      ${f.editId || f.reviewId ? '' : '<button type="button" data-k="again">保存并再记一笔</button>'}
+    <div class="entry-details">
+      <div id="entryActions" hidden>
+        <button id="discard" type="button">${f.reviewId?'忽略付款':'丢弃草稿'}</button>
+        ${f.editId || f.reviewId ? '' : '<button type="button" data-k="again">保存并再记一笔</button>'}
+      </div>
+      ${f.editId || f.reviewId ? `<div class="entry-context">${title}</div>` : ''}
+      ${f.possibleDuplicate?'<b class="settings-note">疑似重复，请核对同日同额记录后再记账。</b>':''}
+      <button type="button" id="entrySummary" aria-controls="entryOptions" aria-expanded="${expanded}" ${expanded?'hidden':''}>${entrySummary()}</button>
+      <div id="entryOptions" ${expanded?'':'hidden'}>${options}</div>
     </div>
-    ${f.editId || f.reviewId ? `<div class="entry-context">${title}</div>` : ''}
-    ${f.possibleDuplicate?'<b class="settings-note">疑似重复，请核对同日同额记录后再记账。</b>':''}
-    <button type="button" id="entrySummary" aria-controls="entryOptions" aria-expanded="${expanded}" ${expanded?'hidden':''}>${entrySummary()}</button>
-    <div id="entryOptions" ${expanded?'':'hidden'}>${options}</div>
     <div class="keypad" id="keypad">
       <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="back" class="fn" aria-label="退格">${ledgerIcon('back',23)}</button>
       <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="+" class="fn" aria-label="加">${ledgerIcon('plus',20)}</button>
@@ -184,7 +187,8 @@ function bindEntryChoices(sheet) {
     actions.hidden=!open;
     trigger.setAttribute('aria-expanded',String(open));
   }
-  trigger.onclick=()=>showActions(actions.hidden);
+  const details=sheet.querySelector('.entry-details');
+  trigger.onclick=()=>Motion.resize(details,()=>showActions(actions.hidden));
   function revealSelection(){
     for(const row of choices.querySelectorAll('.entry-picks')){
       const selected=row.querySelector('[aria-pressed=true]');
@@ -192,12 +196,14 @@ function bindEntryChoices(sheet) {
     }
   }
   function expand(open) {
-    showActions(false);
-    summary.hidden=open;
-    summary.setAttribute('aria-expanded',String(open));
-    choices.hidden=!open;
-    if(open) revealSelection();
-    else summary.innerHTML=entrySummary();
+    Motion.resize(details,()=>{
+      showActions(false);
+      summary.hidden=open;
+      summary.setAttribute('aria-expanded',String(open));
+      choices.hidden=!open;
+      if(open) revealSelection();
+      else summary.innerHTML=entrySummary();
+    });
     sheet.focus({preventScroll:true});
   }
   summary.onclick=()=>expand(true);
@@ -281,6 +287,11 @@ function bindEntryExtras(sheet){
   };
   bindEntryChoices(sheet);
 }
+function renderAfterEntry(){
+  const figure=document.querySelector('.summary-balance span')?.textContent;
+  render();
+  Motion.balance(figure);
+}
 async function saveTx(mode) {
   if(!isEntering() || writing || entryLedger!==db.currentLedger) return;
   if(formState.accountId && !accountById(formState.accountId))return toast('请重新选择账户');
@@ -316,7 +327,7 @@ async function saveTx(mode) {
   }
   localStorage.removeItem(entryKey);
   entryKey=null;
-  render();
+  renderAfterEntry();
   closeModal();
   if(mode==='again' && !payment)beginEntry({type:f.type,categoryId:f.categoryId,date:f.date,accountId:f.accountId});
   toast(previous?'已修改':'已记 ¥'+fmtMoney(amount));
@@ -342,6 +353,7 @@ function offerUndo(tx,previous,payment){
     showEntryUndo(undo);
   }else{
     el.append(undo);
+    Motion.saved(tx,el);
     toastTimer=setTimeout(()=>el.classList.add('hidden'),5000);
   }
   undo.onclick=async()=>{
@@ -357,7 +369,7 @@ function offerUndo(tx,previous,payment){
     if(payment)(currentLedger().pendingPayments ||= []).push(payment);
     if(await save()){
       undo.remove();
-      render();
+      renderAfterEntry();
       if(isEntering())renderAddTxModal(!document.getElementById('entryOptions').hidden);
       toast('已撤销');
     }

@@ -304,3 +304,53 @@ test('安卓状态栏与各页同色，原子岛、手势条和键盘只避让�
   assert.equal(await p.evaluate(()=>window.barTheme),'dark');
   near((await p.locator('.tabbar').boundingBox()).height,85);
 });
+
+test('轻柔动效不阻塞快速切页、开合、记账与撤销，真实金额立即更新',async t=>{
+  const p=await fixture(t,null,'',{viewport:{width:360,height:800},reducedMotion:'no-preference'});
+  await scenario(p);
+  const click=s=>p.evaluate(s=>document.querySelector(s).click(),s);
+  const initial=await p.textContent('.summary-balance span');
+  const count=await p.locator('.rec-item').count();
+  assert.equal(await p.evaluate(()=>{
+    for(const name of ['stats','home','plan','me','home'])switchTab(name);
+    return document.body.scrollWidth===innerWidth && document.querySelector('#view').getAnimations().length===1;
+  }),true);
+  for(let i=0;i<3;i++)await click('#homeAccounts');
+  await p.waitForFunction(()=>document.querySelector('#homeAccountList').getAnimations().length===0);
+  assert.equal(await p.getAttribute('#homeAccounts','aria-expanded'),'true');
+  assert.ok(await p.isVisible('#homeAccountList'));
+  await click('#homeAccounts');
+  await p.waitForSelector('#homeAccountList',{state:'hidden'});
+  await p.evaluate(()=>{
+    openAddTx();
+    document.querySelector('[data-k="1"]').click();
+    closeModal();
+    openAddTx();
+    document.querySelector('[data-k="2"]').click();
+  });
+  assert.equal(await p.textContent('#amountShow'),'12');
+  assert.equal(await p.locator('.addtx-sheet').count(),1);
+  const saved=await p.evaluate(async()=>{
+    await saveTx('close');
+    const balance=document.querySelector('.summary-balance span');
+    return [balance.textContent, balance.hasAttribute('data-counter'),isEntering(),!!document.querySelector('#toast .save-check')];
+  });
+  assert.equal(Number(saved[0]),Number(initial)-12);
+  assert.deepEqual(saved.slice(1),[true,false,true]);
+  assert.equal(await p.locator('.rec-item').count(),count+1);
+  await click('#undoTx');
+  await p.waitForFunction(()=>!writing&&!document.querySelector('[data-counter]'));
+  assert.equal(await p.textContent('.summary-balance span'),initial);
+  assert.equal(await p.locator('.rec-item').count(),count);
+  await p.emulateMedia({reducedMotion:'reduce'});
+  assert.deepEqual(await p.evaluate(async()=>{
+    await switchTab('stats');
+    const chart=document.querySelector('[data-chart=bars]');
+    if(chart)chart.click();
+    await switchTab('home');
+    openAddTx({amount:'8'});
+    const effects=document.getAnimations().length;
+    await saveTx('close');
+    return [effects,!!document.querySelector('[data-counter]'),isEntering(),!!document.querySelector('#undoTx')];
+  }),[0,false,false,true]);
+});

@@ -78,9 +78,7 @@
 .dash .plot { transition:opacity .2s; }
 .dash .plot path, .dash .plot rect, .dash .plot circle { vector-effect:non-scaling-stroke; }
 .dash svg text { font-family:inherit; }
-.dash .chartarea { position:relative; animation:chartChange .27s ease-out; }
-@keyframes chartChange{from{opacity:.25;transform:translateY(4px)}}
-@media (prefers-reduced-motion:reduce) { .dash .chartarea { animation:none; } }
+.dash .chartarea { position:relative; }
 .dash .rank-row { width:100%; padding:10px 0; text-align:left; justify-content:flex-start; gap:10px; }
 .dash .rank-row .amount { margin-left:auto; font-size:15px; }
 .dash .rank-row .order { font-size:13px; color:var(--mut); min-width:13px; text-align:center; font-weight:550; }

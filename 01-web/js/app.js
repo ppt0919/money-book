@@ -387,10 +387,12 @@ let activeTab = 'home';
 let viewRows;
 
 async function switchTab(tab) {
+  const previous = document.getElementById('app').dataset.screen;
   activeTab = tab;
   document.querySelectorAll('.tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('ledgerName').textContent = currentLedger().name;
   render();
+  Motion.page(previous,tab);
 }
 
 function render() {
@@ -1086,8 +1088,7 @@ function attachViewEvents() {
   const accountsToggle=view.querySelector('#homeAccounts');
   if(accountsToggle) accountsToggle.onclick=()=>{
     const list=view.querySelector('#homeAccountList');
-    list.hidden=!list.hidden;
-    accountsToggle.setAttribute('aria-expanded',String(!list.hidden));
+    Motion.accounts(accountsToggle,list);
   };
   view.querySelectorAll('[data-flow]').forEach(b=>b.onclick=()=>openAccountFlow(b.dataset.flow));
   // 编辑交易
@@ -1165,12 +1166,15 @@ function attachViewEvents() {
 const modalRoot = document.getElementById('modalRoot');
 
 function openModal(html, cls) {
+  const replacing = !!modalRoot.firstChild;
   modalRoot.innerHTML = `<div class="modal-backdrop"></div><div class="modal-sheet${cls ? ' ' + cls : ''}">${html}</div>`;
   modalRoot.classList.remove('hidden');
+  Motion.opened(modalRoot,replacing);
   modalRoot.querySelector('.modal-backdrop').addEventListener('click', closeModal);
   modalRoot.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
 }
 function closeModal() {
+  Motion.dismiss(modalRoot);
   modalRoot.classList.add('hidden');
   modalRoot.innerHTML = '';
 }
@@ -2884,7 +2888,7 @@ async function init() {
 
   // Service Worker
   if (!Platform.native && !window.__MB_DEV && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=67').catch(err => console.warn('SW register failed',err));
+    navigator.serviceWorker.register('sw.js?v=68').catch(err => console.warn('SW register failed',err));
   }
   Platform.ready();
   Updates.init();

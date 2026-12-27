@@ -393,7 +393,8 @@ const Dashboard = (() => {
       if(!b)return;
       const {chart,target,tx,month}=b.dataset;
       if(chart){
-        prefs[key]=chart;setLedgerPref('charts',JSON.stringify(prefs));paint();
+        prefs[key]=chart;setLedgerPref('charts',JSON.stringify(prefs));
+        Motion.resize(el,paint);
       }else if(month){
         calendarMonth=offsetMonth(calendarMonth,Number(month));paint();
       }else if(tx)openTxDetail(tx);

@@ -1,0 +1,49 @@
+/* Gentle motion uses the existing palette and native safe areas. */
+:root { --ease-out: cubic-bezier(.19,.8,.24,1); }
+#app { overflow-x:clip; }
+.entry-details { display:flow-root; }
+.tab.active, .tab.active span { color:var(--ledger-accent); }
+.tab.active svg { stroke-width:2; fill:color-mix(in srgb,currentColor 9%,transparent); }
+.tab-marker {
+  position:absolute; top:0; left:calc(10% - 15px); width:30px; height:3px;
+  border-radius:0 0 6px 6px; background:var(--ledger-accent); pointer-events:none;
+}
+#app[data-screen=stats] .tab-marker { left:calc(30% - 15px); }
+#app[data-screen=plan] .tab-marker { left:calc(70% - 15px); }
+#app[data-screen=me] .tab-marker { left:calc(90% - 15px); }
+.tabbar:not(:has(.tab.active)) .tab-marker { display:none; }
+
+#toast:has(#undoTx) {
+  display:flex; align-items:center; gap:8px; background:#153a30; color:white;
+  padding:9px 13px; border:0; border-radius:18px; box-shadow:0 6px 24px #0c3f302e;
+  bottom:calc(78px + var(--safe-bottom));
+}
+#toast #undoTx { margin:0 0 0 4px; color:#99f0ce; padding:4px; }
+.save-check { width:19px; height:19px; flex:none; }
+.summary-balance [data-counter] { position:relative; color:transparent; }
+.summary-balance [data-counter]::after {
+  content:attr(data-counter); position:absolute; left:0; top:0; width:max-content; max-width:calc(100vw - 120px); color:var(--figure);
+}
+
+@media (prefers-reduced-motion:no-preference) {
+  .acct-home-total svg { transition:transform 260ms var(--ease-out); }
+  .tab { transition:color 180ms; }
+  .tab-marker { transition:left 320ms var(--ease-out); }
+  .chartarea .track>div, .allow-fill {
+    transform-origin:left; animation:fillTrack 480ms var(--ease-out) backwards;
+  }
+  .donut svg { animation:turnRing 510ms var(--ease-out) backwards; }
+  .chartarea .legend button, .chartarea .rank-row, .chartarea .plot, .chartarea .daygrid {
+    animation:liftChart 340ms var(--ease-out) backwards;
+  }
+  .chartarea :is(.legend button,.rank-row):nth-child(2) { animation-delay:45ms; }
+  .chartarea :is(.legend button,.rank-row):nth-child(3) { animation-delay:90ms; }
+  .entry-picks [aria-pressed=true] { animation:selectChoice 200ms var(--ease-out); }
+}
+@keyframes liftChart { from { opacity:0; transform:translateY(9px); } }
+@keyframes turnRing { from { opacity:.3; transform:rotate(-38deg) scale(.84); } }
+@keyframes fillTrack { from { transform:scaleX(0); } }
+@keyframes selectChoice { from { transform:scale(.94); } }
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { transition:none !important; animation:none !important; }
+}
