@@ -32,6 +32,15 @@
           "name": "web.zip"
         }
       ]
+    },
+    {
+      "tag_name": "web-2",
+      "body": "首页突出今天还能花、本期余额和剩余天数。点账户合计查看明细，账单按天紧凑排列。点「＋」直接输金额，点摘要修改分类和账户。储蓄进度在「计划」中查看。\n\nmoneybook-0.04:eyJhcHAiOiJjb20ua2Vybi5tb25leWJvb2siLCJ0YXJnZXQiOiJhbmRyb2lkIiwibmF0aXZlIjoiMC4wNCIsInNjaGVtYSI6MiwidHlwZSI6InJlc291cmNlcyIsImJ1aWxkIjoyLCJzaGEyNTYiOiIwOTE0MzI3MWMzYzc5NDFkYzNiYjEyMDVmOWQ1YThjMmZiMzE4NWM3ZDY3MDMxMzA5YjE5OTA1NjFiOTg1NWMzIiwibm90ZXMiOiLpppbpobXnqoHlh7rku4rlpKnov5jog73oirHjgIHmnKzmnJ/kvZnpop3lkozliankvZnlpKnmlbDjgILngrnotKbmiLflkIjorqHmn6XnnIvmmI7nu4bvvIzotKbljZXmjInlpKnntKflh5HmjpLliJfjgILngrnjgIzvvIvjgI3nm7TmjqXovpPph5Hpop3vvIzngrnmkZjopoHkv67mlLnliIbnsbvlkozotKbmiLfjgILlgqjok4Tov5vluqblnKjjgIzorqHliJLjgI3kuK3mn6XnnIvjgIIiLCJ1cmwiOiJodHRwczovL2dpdGh1Yi5jb20vcHB0MDkxOS9tb25leS1ib29rL3JlbGVhc2VzL2Rvd25sb2FkL3dlYi0yL3dlYi56aXAifQ==.ypivLz5fUtPU9X/ph4cgwX0FLEZHC9tcrt6o9FuOwXoWKJl9wU01D3cA4cieZi3C9zJZwDxQWL8pRYPDNZ+wtg==",
+      "assets": [
+        {
+          "name": "web.zip"
+        }
+      ]
     }
   ]
 }
