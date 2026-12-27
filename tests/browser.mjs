@@ -27,7 +27,7 @@ const old={currentLedger:ledgerId,ledgers:[{id:ledgerId,name:'一'},{id:'second'
  transfers:[{id:'move',fromId:'cash',toId:'wx',amount:50,date:'2025-01-01',ledgerId}],
  transactions:[{id:'t',categoryId:'transport',type:'expense',amount:5,note:'公交',date:'2025-01-01',ledgerId,accountId:'cash'},
  {id:'t2',categoryId:'salary',type:'income',amount:11,date:'2025-01-01',ledgerId:'second'}]};
-async function fixture(t,seed,shortcut='',options={},native=false){
+async function fixture(t,seed,shortcut='',options={},native=false,insets=null){
   const context=await browser.newContext({viewport:{width:360,height:740},...options});
   const page=await context.newPage();
   const errors=[];
@@ -42,7 +42,7 @@ async function fixture(t,seed,shortcut='',options={},native=false){
       if(seed)localStorage.setItem('moneybook.v1',JSON.stringify(seed));
     }
   },seed);
-  if(native)await page.addInitScript(os=>{
+  if(native)await page.addInitScript(({os,insets})=>{
     const takeAction=()=>{
       const value=sessionStorage.getItem('mock.action')||'';
       sessionStorage.removeItem('mock.action');
@@ -51,6 +51,10 @@ async function fixture(t,seed,shortcut='',options={},native=false){
     const records=JSON.parse(sessionStorage.getItem('mock.records')||'{}');
     window.handlers={};
     if(os==='android')window.NativeBridge={legacyData:()=>'{}',startLegacyRead(){},takeAction,syncRecurring(){}};
+    if(os==='android' && insets)window.NativeBridge.setSystemBars=dark=>{
+      window.barTheme=dark?'dark':'light';
+      window.onBookInsets(...insets);
+    };
     window.Capacitor={isNativePlatform:()=>true,getPlatform:()=>os,Plugins:{
       App:{addListener(name,cb){handlers[name]=cb;},exitApp(){window.exitRequested=true;}},
       Network:{addListener(name,cb){handlers[name]=cb;}},
@@ -65,7 +69,7 @@ async function fixture(t,seed,shortcut='',options={},native=false){
         }
       }
     }};
-  },native===true?'android':native);
+  },{os:native===true?'android':native,insets});
   await page.goto(origin+'/'+shortcut);
   await page.waitForSelector('#app[data-screen]');
   return page;

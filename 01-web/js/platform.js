@@ -8,6 +8,18 @@ const Platform = (() => {
   const android = native && cap.getPlatform()==='android';
   const ios = native && cap.getPlatform()==='ios';
   const bridge = window.NativeBridge;
+  if(android && bridge?.setSystemBars){
+    // Android reports physical pixels. Replace CSS env() values rather than adding them.
+    window.onBookInsets=(top,bottom)=>{
+      const style=document.documentElement.style;
+      const scale=window.devicePixelRatio || 1;
+      style.setProperty('--safe-top',top/scale+'px');
+      style.setProperty('--safe-bottom',bottom/scale+'px');
+    };
+  }
+  function setSystemBars(dark){
+    if(android)bridge?.setSystemBars?.(dark);
+  }
   async function prepare(){
     if(!android || localStorage.getItem('mb.migrated')) return;
     bridge.startLegacyRead();
@@ -90,5 +102,5 @@ const Platform = (() => {
       openAddTx();
     }
   }
-  return {native,android,ios,prepare,ready,plugins,bridge,reminders,reminderSettings,exportFile};
+  return {native,android,ios,prepare,ready,plugins,bridge,setSystemBars,reminders,reminderSettings,exportFile};
 })();

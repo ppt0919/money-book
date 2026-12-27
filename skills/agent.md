@@ -6,7 +6,7 @@ tags:
   - moneybook
   - moneybook/guide
 project: MoneyBook
-baseline: "v0.04"
+baseline: "v0.05"
 updated: 2026-12-27
 ---
 
@@ -40,14 +40,11 @@ updated: 2026-12-27
 
 小鳄有余（MoneyBook）面向个人和大学生，帮助用户快速记账、管理生活费、看懂支出并攒下存款。无需注册，账本保存在本机，核心功能离线可用。
 
-**Android v0.04**，正式包名 `com.kern.moneybook`，`versionCode 9`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
+**Android v0.05**，正式包名 `com.kern.moneybook`，`versionCode 10`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
-> [!success] 2026-12-27 · 安卓版本清单已同步 v0.04 和 web-3
-> `main` 的 [同步工作流](../.github/workflows/update-index.yml) 维护 `codex/updates` 分支根目录的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。公开下载复验与检查记录见 [[compete#更新部署]]。该分支只承载更新清单，开发仍使用 `main`。旧 APK 需先手动覆盖升级到含更新入口的客户端。
-
-> [!info] Android v0.04 · 正式发布
-> [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.04)，内置资源版本 0，可在「我的 → 关于应用 → 版本更新」下载 [资源 3](https://github.com/ppt0919/money-book/releases/tag/web-3)，完全退出后重开生效。资源 3 已加入「我的 → 检查更新」快捷入口。v0.03（7、8）是历史测试包，web-1 仅适用于 v0.03。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
-> [[compete#v0.04 变更与验证|本轮验证]] · [[live|待验收]] · [[#本地预览|Mac 预览]]
+> [!info] Android v0.05 · 构建号 10
+> [四个签名 APK](https://github.com/ppt0919/money-book/releases/tag/v0.05) 内置资源版本 0，含 v0.04 资源 3 的功能与[[compete#Android 系统栏适配]]。原生升级需覆盖安装。web-1 适用于 v0.03，web-2 和 web-3 适用于 v0.04。生产资源私钥保存在 macOS 登录钥匙串，`04-scripts/android-resources.spki` 是公钥。不要重建或替换密钥。
+> [[compete#更新部署|发布记录]] · [[live|待验收]] · [[#本地预览|Mac 预览]]
 
 ### 1.1 产品方向
 
@@ -251,6 +248,8 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 
 - **底部导航**：`home / stats / ＋ / plan / me`。中间「＋」调用 `openAddTx()`，计划页管理生活费周期，「我的」提供账户管理和设置入口。
 
+- **Android 系统栏**。启动和切换主题时，`applyTheme()` 经 `Platform.setSystemBars()` 请求 `MainActivity` 开启边到边显示。原生合并状态栏、导航栏与屏幕挖孔的安全距离，处理侧边与输入法。`onBookInsets` 将上下距离按设备像素比换算为 `--safe-top`、`--safe-bottom`。勿叠加 Capacitor 外边距或固定高度。旧 APK、iOS 和浏览器保留 CSS `env()`。详见 [[compete#Android 系统栏适配]]。
+
 - **主题**：CSS `[data-theme="light"|"dark"]` 双套变量；JS `applyTheme/getThemePref/setThemePref/resolveTheme`。
 
 - **日期**：**永远用本地日期函数** `todayStr()`/`fmtLocalDate()`，**绝不要用 `toISOString()`**（+08:00 会差一天，历史上踩过坑）。
@@ -285,13 +284,10 @@ export ANDROID_HOME="$PWD/.tools/sdk"
 
 ## 7. 安卓发版
 
-> [!warning] 仅在用户要求发布时执行
-> 使用 [GitHub 仓库](https://github.com/ppt0919/money-book) 的 `origin/main`。Release 说明仅列功能。Token 与签名凭据不得写入仓库。
+> [!warning] 用户明确要求发布时使用 [moneybook-release](moneybook-release/SKILL.md)
+> 仅打包时交付本地文件。发布 APK 或资源更新时按 Skill 执行，仓库为 [ppt0919/money-book](https://github.com/ppt0919/money-book)，源码分支为 `main`。所有检查均在公开之前完成。发布成功即结束，不做发布后检验。
 
-1. 完成修改后执行 [[#逻辑测试]]，按 [[#Android 打包]] 生成并校验 APK。
-2. 使用 `git add`、`git commit`、`git push` 提交并推送发布内容。
-3. 按已确认的版本和提交创建草稿 Release，附上四个签名 APK 和与线上文件名对应的 `SHA256SUMS`。核对附件后发布。
-4. 核对正式发布页、四个公开下载的校验值和 `codex/updates` 上的 `android.json`，验证旧版可发现升级，新版不会重复提示。网络失败时先查已有标签与附件再重试。
+[同步工作流](../.github/workflows/update-index.yml) 自动维护 `codex/updates` 分支上的 [android.json](https://raw.githubusercontent.com/ppt0919/money-book/refs/heads/codex/updates/android.json)。不要等待或查询同步状态。
 
 ---
 

@@ -1,8 +1,12 @@
 /* 统计和我的共用的卡片布局，保留全局导航和安全区。 */
+/* 在滚动区域外留出状态栏，长列表滚动时也不会穿过系统图标。 */
+#app:is([data-screen=stats],[data-screen=me]) {
+  padding-top:var(--safe-top); background:#f4f7f6;
+}
 #app:is([data-screen=stats],[data-screen=me]) .topbar { display:none; }
 #app:is([data-screen=stats],[data-screen=me]) .view {
   padding:0 14px calc(78px + var(--safe-bottom));
-  background:#f4f7f6;
+  background:inherit;
 }
 .dash {
   --ink:#142620; --mut:#6b7974; --accent:#008960; --paper:#fff;
@@ -12,7 +16,7 @@
 }
 .dash header {
   position:sticky; top:0; z-index:4; background:var(--canvas);
-  padding:var(--safe-top) 5px 0; height:calc(54px + var(--safe-top));
+  padding:0 5px; height:54px;
 }
 .dash button, .dash input { appearance:none; cursor:pointer; display:flex; justify-content:center; align-items:center; background:none; color:inherit; font:inherit; border:none; padding:0; gap:4px; }
 .dash button:active { opacity:.72; }
@@ -209,7 +213,7 @@
   .dash .daygrid { gap:3px; }
   .dash .daygrid button span { font-size:9px; }
 }
-[data-theme=dark] #app:is([data-screen=stats],[data-screen=me]) .view { background:var(--bg); }
+[data-theme=dark] #app:is([data-screen=stats],[data-screen=me]) { background:var(--bg); }
 [data-theme=dark] .dash {
   --paper:var(--card); --canvas:var(--bg); --line:var(--border); --grid:#414b50;
   --mut:#adbbb6; --ink:var(--text); --accent:#65dfb6; --soft:#184336;

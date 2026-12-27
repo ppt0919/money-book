@@ -111,12 +111,13 @@ test('历史待确认账单可手动处理、撤销，保留原单号',async t=>
 
 test('检查更新开关、每天一次、失败重试与大版本确认',async t=>{
   const p=await fixture(t,old,'',{},true);
+  const nextTag=await p.evaluate(()=>'v'+APP_VERSION+'.1');
   let calls=0;
   await p.route('https://raw.githubusercontent.com/**',r=>r.abort());
   await p.route('https://api.github.com/**',async route=>{
     calls++;
     if(calls===1)return route.abort();
-    return route.fulfill({json:calls===2?[]:[{tag_name:'v0.05',assets:[{name:'app.apk'}],body:'需原生升级'}]});
+    return route.fulfill({json:calls===2?[]:[{tag_name:nextTag,assets:[{name:'app.apk'}],body:'需原生升级'}]});
   });
   await p.evaluate(()=>Updates.check());
   assert.equal(calls,0);
@@ -134,7 +135,7 @@ test('检查更新开关、每天一次、失败重试与大版本确认',async 
   await p.evaluate(()=>window.failWrite=false);
   await p.click('#installUpdate');
   await p.waitForFunction(()=>window.opened);
-  assert.equal(await p.evaluate(()=>window.opened),'https://github.com/ppt0919/money-book/releases/tag/v0.05');
+  assert.equal(await p.evaluate(()=>window.opened),'https://github.com/ppt0919/money-book/releases/tag/'+nextTag);
 });
 test('公开接口限流后使用备用清单，按数值选最新 APK 并隔离平台',async t=>{
   const release=(tag_name,extra={})=>({tag_name,assets:[{name:'test.apk'}],...extra});

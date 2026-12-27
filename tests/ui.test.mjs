@@ -255,3 +255,52 @@ test('连记时草稿菜单与撤销可同时使用，撤销后继续保存当�
   await p.waitForFunction(()=>!writing&&!isEntering());
   assert.deepEqual(await p.evaluate(()=>db.transactions.map(t=>[t.amount,t.note])),[[3,''],[8,'本子']]);
 });
+
+test('安卓状态栏与各页同色，原子岛、手势条和键盘只避让一次',async t=>{
+  const p=await fixture(t,null,'',{isMobile:true,hasTouch:true,deviceScaleFactor:3.5,
+    viewport:{width:360,height:800},reducedMotion:'reduce'},'android',[135,70]);
+  const top=135/3.5;
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<0.1,`${a} != ${b}`);
+  for(const theme of ['light','dark']){
+    await p.evaluate(theme=>setThemePref(theme),theme);
+    for(const screen of ['home','stats','plan','me']){
+      const result=await p.evaluate(async screen=>{
+        await switchTab(screen);
+        const dash=['stats','me'].includes(screen);
+        const head=document.querySelector(dash?'.dash header':'.topbar');
+        const title=head.firstElementChild.getBoundingClientRect();
+        const bg=el=>getComputedStyle(el).backgroundColor;
+        const nav=document.querySelector('.tabbar');
+        const view=document.querySelector('#view');
+        view.scrollTop=view.scrollHeight;
+        return {theme:window.barTheme,bar:bg(document.elementFromPoint(10,5)),header:bg(head),
+          title:title.top,head:head.getBoundingClientRect().top,
+          bottom:parseFloat(getComputedStyle(nav).paddingBottom),height:nav.getBoundingClientRect().height};
+      },screen);
+      const color=theme==='dark'?'rgb(22, 24, 29)':['stats','me'].includes(screen)?'rgb(244, 247, 246)':'rgb(255, 255, 255)';
+      assert.equal(result.theme,theme);
+      assert.equal(result.bar,color,screen);
+      assert.equal(result.header,color,screen);
+      assert.ok(result.title>=top && result.title<top+20,screen);
+      near(result.head,['stats','me'].includes(screen)?top:0);
+      near(result.bottom,26);
+      near(result.height,85);
+    }
+  }
+  await p.click('#addBtn');
+  await p.waitForSelector('.addtx-sheet');
+  const save=await p.locator('[data-k=save]').boundingBox();
+  assert.ok(save.y+save.height<=780);
+  await p.evaluate(()=>{closeModal();onBookInsets(168,0);openModal('<input class="input">','modal-sheet-full');});
+  await p.setViewportSize({width:360,height:435});
+  await p.waitForFunction(()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-h'))===435);
+  const sheet=await p.locator('.modal-sheet').boundingBox();
+  near(sheet.y,48);
+  near(sheet.y+sheet.height,435);
+  await p.evaluate(()=>{closeModal();onBookInsets(135,70);onBookInsets(135,70);});
+  near((await p.locator('.tabbar').boundingBox()).height,85);
+  await p.reload();
+  await p.waitForSelector('#app[data-screen]');
+  assert.equal(await p.evaluate(()=>window.barTheme),'dark');
+  near((await p.locator('.tabbar').boundingBox()).height,85);
+});

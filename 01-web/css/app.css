@@ -369,7 +369,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 .modal-root:has(.addtx-sheet) .modal-backdrop { background: rgba(8,22,16,.34); }
 .modal-sheet.addtx-sheet {
   width: 100%; max-width: 600px; margin-inline: auto; padding: 9px 15px calc(15px + var(--safe-bottom));
-  max-height: calc(100dvh - var(--safe-top)); color: var(--ledger-ink); border-radius: 23px 23px 0 0;
+  max-height: calc(var(--app-h) - var(--safe-top)); color: var(--ledger-ink); border-radius: 23px 23px 0 0;
   box-shadow: 0 -4px 22px #00200a0c; outline: none; overscroll-behavior: contain;
 }
 .addtx-sheet [hidden] { display: none !important; }
@@ -613,16 +613,16 @@ input, textarea, .select, .rec-note, .ai-bubble, .allow-sub { -webkit-user-selec
 .input, .select, textarea.input, .ai-input { font-size: 16px; }
 
 /* 弹窗高度跟随可视视口，键盘弹出不会被顶出屏幕 */
-.modal-sheet { max-height: 92dvh; }
-.modal-sheet.modal-sheet-full {
-  height: min(92dvh, calc(var(--app-h) - 8px));
-  max-height: min(92dvh, calc(var(--app-h) - 8px));
+.modal-sheet {
+  --sheet-limit: calc(var(--app-h) - var(--safe-top));
+  max-height: min(92dvh, var(--sheet-limit));
+  padding-bottom: calc(20px + var(--safe-bottom));
 }
-/* 键盘弹出时，全屏聊天弹窗收缩到底部，输入栏贴着键盘上方 */
-body.kb-open .modal-sheet-full { height: var(--app-h); max-height: var(--app-h); }
-
-/* 弹窗底部安全区内边距（全面屏 iPhone 底部横条） */
-.modal-sheet { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+.modal-sheet.modal-sheet-full {
+  height: min(92dvh, var(--sheet-limit));
+  max-height: var(--sheet-limit);
+}
+body.kb-open .modal-sheet-full { height: var(--sheet-limit); }
 
 /* 主视图滚动：惯性滚动 + 底部避让 tabbar */
 .view { -webkit-overflow-scrolling: touch; }
@@ -636,7 +636,7 @@ body.kb-open .modal-sheet-full { height: var(--app-h); max-height: var(--app-h);
 /* 横屏时压缩顶部/底部留白，避免可视区域太窄 */
 @media (orientation: landscape) and (max-height: 500px) {
   .topbar { padding-top: calc(var(--safe-top) + 6px); padding-bottom: 6px; }
-  .modal-sheet { max-height: 96dvh; }
+  .modal-sheet { max-height: min(96dvh, var(--sheet-limit)); }
   .keypad button { height: 42px; }
 }
 

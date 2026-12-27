@@ -6,7 +6,7 @@ tags:
   - moneybook
   - moneybook/features
 project: MoneyBook
-baseline: "v0.04"
+baseline: "v0.05"
 updated: 2026-12-27
 ---
 
@@ -14,12 +14,21 @@ updated: 2026-12-27
 
 [[agent|开发指南]] · [[live|进行中与待办]] · **已实现功能**
 
-> [!abstract] Android v0.04 · 构建号 9
-> [正式发布页](https://github.com/ppt0919/money-book/releases/tag/v0.04) · [[#v0.04 变更与验证]] · [[#日常使用流程]] · [[live#待验收|真机待验收]]
+> [!abstract] Android v0.05 · 构建号 10
+> [正式发布页](https://github.com/ppt0919/money-book/releases/tag/v0.05) · [[#Android 系统栏适配]] · [[#日常使用流程]] · [[live#待验收|真机待验收]]
 >
 > 同一套前端用于 Android、Web/PWA 和 iOS。此次仅发布 Android 安装包。v0.02 是旧版简洁界面的参考，v0.03 是本机测试版。
 
 [[#记账和账户|记账和账户]] · [[#生活费、储蓄与统计|生活费与统计]] · [[#数据、导入与自动化|数据与自动化]] · [[#客户端与交付|客户端]] · [[#已做的可行性验证|iOS 验证]]
+
+## Android 系统栏适配
+
+> [!info] Android v0.05 · 需覆盖安装
+> 内置资源版本 0，前端缓存 `67`，包含 v0.04 资源 3 的界面和功能。原子岛胶囊的外观由系统控制。实机验收项见 [[live#待验收]]。
+
+- **页面背景**。Android 系统栏透明，首页、计划延伸白色背景，统计、我的延伸浅灰绿色背景。深色模式沿用页面深色背景，系统图标随主题切换。标题和底部操作区按设备上报的安全距离布局。
+- **输入与弹窗**。原生处理输入法高度，弹窗限制在可见区域内。记账键盘、导航和普通弹窗共用底部安全距离。实现入口见 [[agent#界面与输入]]。
+- **验证**。45 项自动化测试全部通过。Android 调试代码编译、正式版清单处理和调试资源合并通过。浏览器用模拟桥在 360 × 800 视口、3.5 倍像素比下模拟顶部 135 物理像素，检查四页配色、切换主题、动态安全距离、弹窗、键盘及重载。未运行模拟器或真机。
 
 ## 统计与我的卡片布局
 
@@ -94,6 +103,11 @@ updated: 2026-12-27
 > 已完成覆盖升级，自动检查更新、下载更新和草稿保存均正常。异常回退尚未测试，见 [[live#混合更新与自动检查]]。
 
 ## 更新部署
+
+> [!info] Android v0.05 · 构建号 10
+> [发布页](https://github.com/ppt0919/money-book/releases/tag/v0.05) · [源码](https://github.com/ppt0919/money-book/tree/v0.05) · [发布 Skill](moneybook-release/SKILL.md)
+> 四个架构分别提供签名 APK。签名、版本、资源和附件检查放在发布前。公开后不复验下载或清单同步。
+
 
 > [!success] 2026-12-27 · v0.04 资源 3
 > [web-3](https://github.com/ppt0919/money-book/releases/tag/web-3) 对应 [源码提交 dc2076f](https://github.com/ppt0919/money-book/commit/dc2076f9c595d9eda5ee43124e3a5a41ad7f2be0)。[持续集成](https://github.com/ppt0919/money-book/actions/runs/52042378338) 通过共享测试、Android 编译和 iOS 无签名编译。本机生产签名，公开下载的 `web.zip`（335,423 字节）与本地包逐字节一致。[清单同步](https://github.com/ppt0919/money-book/actions/runs/52042473724) 成功，[清单提交 6635952](https://github.com/ppt0919/money-book/commit/66359524766d7ba879fa08ec59d39b0f678aa7ae) 与公开清单一致。APK 仍为 v0.04，v0.03 专用的 web-1 保留。

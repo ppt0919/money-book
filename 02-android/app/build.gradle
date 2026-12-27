@@ -34,8 +34,8 @@ android {
         minSdk 23
         targetSdk 34
         // ── 每次发新版：把 versionCode +1，versionName 改给人看的版本 ──
-        versionCode 9
-        versionName "0.04"
+        versionCode 10
+        versionName "0.05"
     }
 
     signingConfigs {
@@ -67,6 +67,7 @@ android {
 
 dependencies {
     implementation project(':capacitor-android')
+    implementation 'androidx.activity:activity:1.9.3'
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'androidx.webkit:webkit:1.8.0'
 }

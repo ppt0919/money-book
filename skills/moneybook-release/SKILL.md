@@ -1,0 +1,37 @@
+---
+name: moneybook-release
+description: 在小鳄有余 money-book 项目打包签名 Android APK、发布 GitHub 正式版或发布签名 Web 小更新时使用。区分仅打包和公开发布。所有检查在发布前完成，发布成功即结束。
+---
+
+# 小鳄有余发布
+
+在 `ppt0919/money-book` 仓库根目录操作。按用户的明确授权执行。仅请求打包时交付本地文件，不推送源码或创建 Release。发布 APK 时沿用四个架构、对应源码和自动更新清单的约定。发布小更新时只上传签名资源。原生桥、权限或 Android 工程变更需要新版 APK。
+
+## 发布前
+
+1. 读 `skills/agent.md` 的环境配置和打包说明，核对 `origin/main`、已用标签、草稿及本地改动。保留无关文件。发布凭据通过本机凭据管理器或受保护的环境注入，禁止写入脚本、日志和仓库。
+2. 选择版本。APK 先改 `01-web/js/app.js` 的 `APP_VERSION`，由打包脚本同步 Gradle 并递增一次构建号。小更新保持原生版本，取未占用且递增的全局 `web-N` 序号。共享前端变更时同步 HTML、Service Worker 和注册 URL 的缓存版本。
+3. 运行 `npm test`，按需 `npm run sync`。更新开发清单、安装说明和版本说明。公开说明用中文写用户可见的功能，APK 说明提示逐本导出、覆盖安装及选择 arm64-v8a。只暂存本次源码、测试和文档，排除签名文件、账本、构建产物和本机临时目录。发布前提交并推送对应源码至 `origin/main`，使用完整提交 SHA。
+
+## Android 安装包
+
+在提交版本号之前运行 `bash 04-scripts/build-apk.sh "$VERSION"`。使用原签名与包名 `com.kern.moneybook`。构建失败先核对 Gradle 版本及已有产物，避免重复递增。四种 ABI 即使文件相同也要分别交付。核对脚本的证书、版本、APK 完整性及内置资源检查。仅打包到此停止。
+
+准备本机说明文件后，在源码推送完成时执行以下命令。脚本从 Gradle 读取版本，使用 Git 凭据助手或 `GH_TOKEN`。草稿阶段按线上文件名生成 `SHA256SUMS`，核对五份附件的字节数及摘要。草稿仅复用相同标签、提交、标题及说明的匹配项。
+
+```bash
+RELEASE=skills/moneybook-release/scripts/android.py
+python3 "$RELEASE" draft "$NOTES_FILE"
+# 用草稿数据模拟旧版发现新包、新版不重复提示。必要的 CI 检查在此完成。
+python3 "$RELEASE" publish "$NOTES_FILE"
+```
+
+## Web 小更新
+
+使用 `node 04-scripts/resources-mac.mjs check`，再用 `node 04-scripts/resources-mac.mjs sign "$N" "$NOTES"`。发布前核对 `release/web.zip` 与 `release/description.md` 的目标原生版本、序号、签名和 SHA-256。用匹配的旧客户端模拟升级。推送对应源码后，创建 `web-N` 草稿，正文保留完整签名行，上传 `web.zip` 并核对草稿。以 `make_latest=false` 公开，保留 APK 的最新正式版位置。
+
+## 公开即结束
+
+公开草稿的写请求是最后一步。成功后直接回复版本、下载链接及必要的安装提示。**不再执行任何发布后检验**，包括回下载、重算摘要、查询 Release 或标签、探测更新、读取清单、轮询 CI 和等待同步。`.github/workflows/update-index.yml` 自动维护 `codex/updates` 上的 `android.json`。不要宣称已验证同步或真机效果。
+
+公开请求超时或结果不明时，说明状态未知，停止自动重试和查询。明确失败时保留草稿，修复失败原因后再继续。用户之后单独要求排查时再执行相应检查。

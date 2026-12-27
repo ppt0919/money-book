@@ -67,6 +67,7 @@ function resolveTheme(pref) {
 function applyTheme(pref) {
   const resolved = resolveTheme(pref);
   document.documentElement.setAttribute('data-theme', resolved);
+  Platform.setSystemBars(resolved === 'dark');
   // 状态栏颜色（安卓浏览器）
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', resolved === 'dark' ? '#16181d' : '#ffffff');
@@ -138,7 +139,7 @@ const APP_NAME = document.title;
 const BACKUP_APP = 'money-book';
 const BACKUP_FORMAT = 'moneybook-backup';
 const SCHEMA_VERSION = 2;
-const APP_VERSION = '0.04';   // 与 android build.gradle 的 versionName 保持一致
+const APP_VERSION = '0.05';   // 与 android build.gradle 的 versionName 保持一致
 
 /* 收集"设置类"数据（方便随备份一起迁移；恢复时可选择是否覆盖） */
 function collectSettings() {
@@ -2883,7 +2884,7 @@ async function init() {
 
   // Service Worker
   if (!Platform.native && !window.__MB_DEV && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=66').catch(err => console.warn('SW register failed',err));
+    navigator.serviceWorker.register('sw.js?v=67').catch(err => console.warn('SW register failed',err));
   }
   Platform.ready();
   Updates.init();

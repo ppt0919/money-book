@@ -4,6 +4,13 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.graphics.Color;
+import android.view.View;
+import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -83,7 +90,48 @@ public class MainActivity extends BridgeActivity {
         if(webView!=null) notifyWeb.run();
         try { RecurringReminder.checkAndNotify(this); } catch(Exception ignored) {}
     }
+    private boolean edgeToEdge;
+    private int safeTop = -1, safeBottom = -1;
+
+    // Only extend the WebView once the loaded resource bundle can handle insets.
+    private void configureSystemBars(boolean dark) {
+        SystemBarStyle style = dark ? SystemBarStyle.dark(Color.TRANSPARENT)
+            : SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK);
+        EdgeToEdge.enable(this, style, style);
+        View content = findViewById(android.R.id.content);
+        if (!edgeToEdge) {
+            edgeToEdge = true;
+            ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+                int keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom;
+                // Resize for the keyboard once. The page paints behind both system bars.
+                view.setPadding(bars.left, 0, bars.right, keyboard);
+                int bottom = Math.max(0, bars.bottom - keyboard);
+                if (safeTop != bars.top || safeBottom != bottom) {
+                    safeTop = bars.top;
+                    safeBottom = bottom;
+                    sendSafeArea();
+                }
+                return WindowInsetsCompat.CONSUMED;
+            });
+        } else if (safeTop >= 0) {
+            // A WebView reload loses its CSS variables even if the window did not resize.
+            sendSafeArea();
+        }
+        ViewCompat.requestApplyInsets(content);
+    }
+
+    private void sendSafeArea() {
+        webView.evaluateJavascript("window.onBookInsets && window.onBookInsets("
+            + safeTop + "," + safeBottom + ")", null);
+    }
+
     class WebBridge {
+        @JavascriptInterface public void setSystemBars(boolean dark) {
+            runOnUiThread(() -> configureSystemBars(dark));
+        }
+
         @JavascriptInterface public void startLegacyRead() { runOnUiThread(MainActivity.this::readLegacy); }
         @JavascriptInterface public String legacyData(){ return legacy; }
         @JavascriptInterface public String takeAction(){ String result=action; action=""; return result; }
