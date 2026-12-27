@@ -425,62 +425,57 @@ function render() {
 function renderHome() {
   const lid = db.currentLedger;
   const txs = ledgerTx(lid).sort(byNewest);
+  const period = currentAllowance();
+  const count = period ? txs.filter(t=>t.date>=period.startDate && t.date<=period.endDate).length : txs.length;
   if (txs.length) viewRows = {rows:txs, format:homeRow};
   const listHtml = txs.length ? '<div id="viewRows"></div>' :
     '<div class="empty"><div class="big">—</div><p>还没有记账</p><p style="font-size:13px">点击下方 + 记第一笔</p></div>';
   return `
-    ${renderHomeAllowanceCard()}
+    ${renderHomeAllowanceCard(period,txs)}
     ${currentLedger().pendingPayments?.length?`<button class="card review-link" id="reviewPay"><b>待确认账单</b><span>${currentLedger().pendingPayments.length} 笔 ›</span></button>`:''}
     ${renderHomeAccountsCard()}
     <div class="section-head">
-      <span class="section-title">明细</span>
-      <span class="section-sub">共 ${txs.length} 笔</span>
+      <span class="section-title">最近账单</span>
+      <span class="section-sub">${period ? '本期' : '共'} ${count} 笔</span>
     </div>
     ${listHtml}
   `;
 }
 
 // 首页顶部：有生活费周期则显示本期视角，否则回退到本月结余
-function renderHomeAllowanceCard() {
-  const period = currentAllowance();
+function renderHomeAllowanceCard(period, txs) {
+  let headline, figure, metrics, alert='', tone='';
   if (period) {
     const s = allowanceStats(period);
-    const plan = dailyPlan(period,s,ledgerTx(db.currentLedger),todayStr());
+    const plan = dailyPlan(period,s,txs,todayStr());
     const active = !s.isFuture && !s.isExpired && period.amount>0;
-    const headline = active ? (plan.over ? '今日已超出' : '今日还能花') :
+    headline = active ? (plan.over ? '今日已超出' : '今天还能花') :
       s.isFuture ? '本期还没开始' : s.isExpired ? '本期已结束' : '待设额度';
-    const figure = active ? Math.abs(plan.left) : Math.max(0,s.remain);
-    const color = (active && plan.over) || s.remain < 0 ? 'var(--red)' :
-      s.willRunOutEarly ? 'var(--gold)' : 'var(--green)';
-    return `
-      <div class="summary summary-allow">
-        <div class="summary-label">${headline}${active ? ' · 含今天还剩 ' + (s.daysLeft+1) + ' 天' : ''}</div>
-        <div class="summary-balance" style="color:${color}"><small>¥</small>${fmtMoney(figure)}</div>
-        <div class="summary-row">
-          <div class="summary-item">今日已花<span class="v">¥${fmtMoney(plan.spentToday)}</span></div>
-          <div class="summary-item">本期余额<span class="v">¥${fmtMoney(s.remain)}</span></div>
-        </div>
-        <div class="summary-saving">预留 ¥${fmtMoney(s.reserve)} · 本期实际净存 ¥${fmtMoney(s.netSaved)}</div>
-        ${s.extraIncome > 0 ? `<div class="summary-saving">含额外收入 ¥${fmtMoney(s.extraIncome)}</div>` : ''}
-        ${active ? `<div class="allow-alert ${plan.over || s.willRunOutEarly ? 'danger':'info'}">${plan.feedback} · 预计结余 ¥${fmtMoney(plan.projection)}</div>` : ''}
-      </div>`;
+    figure = active ? Math.abs(plan.left) : Math.max(0,s.remain);
+    metrics = [['今日已花','¥'+fmtMoney(plan.spentToday)],['本期余额','¥'+fmtMoney(s.remain)],
+      [s.isFuture?'本期天数':'剩余天数',Math.max(0,Math.min(s.daysLeft+1,s.totalDays))+' 天']];
+    if (s.remain<0 || (active && plan.over)) tone='over';
+    else if (active && s.willRunOutEarly) tone='warning';
+    if (active && (tone || plan.unusual)) alert=plan.feedback;
+  } else {
+    const month=todayStr().slice(0,7);
+    let income=0, expense=0;
+    for (const t of txs) {
+      if (monthOf(t.date)!==month) continue;
+      if (t.type==='income') income+=t.amount;
+      else expense+=t.amount;
+    }
+    headline='本月结余';
+    figure=income-expense;
+    if (figure<0) tone='over';
+    metrics=[['收入','+¥'+fmtMoney(income)],['支出','−¥'+fmtMoney(expense)]];
   }
-  // 回退：本月结余
-  const lid = db.currentLedger;
-  const m = todayStr().slice(0, 7);
-  const monthTx = ledgerTx(lid).filter(t => monthOf(t.date) === m);
-  let income = 0, expense = 0;
-  monthTx.forEach(t => { if (t.type === 'income') income += t.amount; else expense += t.amount; });
-  const balance = income - expense;
-  return `
-    <div class="summary">
-      <div class="summary-label">本月结余</div>
-      <div class="summary-balance"><small>¥</small>${fmtMoney(balance)}</div>
-      <div class="summary-row">
-        <div class="summary-item">收入<span class="v income-v">+${fmtMoney(income)}</span></div>
-        <div class="summary-item">支出<span class="v expense-v">-${fmtMoney(expense)}</span></div>
-      </div>
-    </div>`;
+  return `<div class="summary ${tone}">
+    <div class="summary-label">${headline}</div>
+    <div class="summary-balance"><small>¥</small><span>${fmtMoney(figure)}</span></div>
+    <div class="summary-row">${metrics.map(([label,value])=>`<div>${label}<strong>${value}</strong></div>`).join('')}</div>
+    ${alert?`<div class="summary-alert">${escapeHtml(alert)}</div>`:''}
+  </div>`;
 }
 
 /* ---------- 统计 ---------- */
@@ -493,19 +488,25 @@ let allowanceViewId = null; // 生活费：当前查看的周期 id
 function renderHomeAccountsCard() {
   const accts = ledgerAccounts();
   if (!accts.length) return '';
-  const total = totalAssets();
+  const previous = document.getElementById('homeAccounts');
+  const expanded = previous?.dataset.ledger===db.currentLedger && previous.getAttribute('aria-expanded')==='true';
   const rows = accts.map(a => {
     const bal = accountBalance(a.id);
     return `<button type="button" class="acct-mini-row account-link" data-flow="${escapeHtml(a.id)}">
-        <span class="acct-dot" style="background:${accountTypeColor(a.type)}"></span>
+        ${ledgerIcon('card',17)}
         <span class="acct-mini-name">${escapeHtml(a.name)}${a.inactive?' · 停用':''}</span>
         <span class="acct-mini-bal ${bal < 0 ? 'neg' : ''}">¥${fmtMoney(bal)}</span>
       </button>`;
   }).join('');
-  return `<div class="card acct-home">
-      <div class="acct-home-head"><span class="acct-home-title">账户</span><span class="acct-home-total">合计 ¥${fmtMoney(total)}</span></div>
-      ${rows}
-      <button class="acct-home-more" data-goto-accounts>管理账户 ›</button>
+  return `<div class="acct-home">
+      <button class="acct-home-head" id="homeAccounts" data-ledger="${escapeHtml(db.currentLedger)}" aria-expanded="${expanded}" aria-controls="homeAccountList">
+        <span>${ledgerIcon('wallet',19)}账户合计</span>
+        <span class="acct-home-total">¥${fmtMoney(totalAssets())}${ledgerIcon('down',17)}</span>
+      </button>
+      <div id="homeAccountList" ${expanded?'':'hidden'}>
+        ${rows}
+        <button class="acct-home-more" data-goto-accounts>管理账户 ${ledgerIcon('next',14)}</button>
+      </div>
     </div>`;
 }
 
@@ -1245,6 +1246,12 @@ function attachViewEvents() {
   });
   const collapse=view.querySelector('#closeStatsList');
   if(collapse)collapse.onclick=()=>{statCategory=null;render();};
+  const accountsToggle=view.querySelector('#homeAccounts');
+  if(accountsToggle) accountsToggle.onclick=()=>{
+    const list=view.querySelector('#homeAccountList');
+    list.hidden=!list.hidden;
+    accountsToggle.setAttribute('aria-expanded',String(!list.hidden));
+  };
   view.querySelectorAll('[data-flow]').forEach(b=>b.onclick=()=>openAccountFlow(b.dataset.flow));
   // 编辑交易
   view.querySelectorAll('[data-tx]').forEach(el => el.addEventListener('click', () => openTxDetail(el.dataset.tx)));
@@ -1408,131 +1415,6 @@ function evalExpr(expr) {
 
 function openAddTx(preset) {
   beginEntry(preset);
-}
-
-function renderAddTxModal() {
-  const switching = isEntering();
-  const cats = CATEGORIES[formState.type];
-  if (!formState.categoryId) formState.categoryId = cats[0].id;
-  // 历史记录仍可显示原账户，新增时仅可选启用的账户。
-  const original = formState.editId && ledgerTx(db.currentLedger).find(t=>t.id===formState.editId);
-  const accts = ledgerAccounts().filter(a => !a.inactive || original?.accountId===a.id);
-  if (!accts.some(a => a.id === formState.accountId)) formState.accountId = formState.reviewId || formState.editId ? null : accts[0]?.id || null;
-
-  // 最近分类置顶
-  const rec = recentCats(formState.type).filter(id => cats.some(c => c.id === id));
-  const orderedIds = [...rec, ...cats.map(c => c.id).filter(id => !rec.includes(id))];
-  const ordered = formState.type==="expense" ? cats : orderedIds.map(id => cats.find(c => c.id === id));
-  const acctHtml = accts.length
-    ? `<div class="acct-pick-row"><span class="acct-pick-label">账户</span><div class="acct-chips" id="acctChips">${accts.map(a => `<button type="button" class="acct-chip ${formState.accountId === a.id ? 'on' : ''}" data-acct="${escapeHtml(a.id)}" aria-pressed="${formState.accountId === a.id}">${escapeHtml(a.name)} · ¥${fmtMoney(accountBalance(a.id))}</button>`).join('')}</div></div>`
-    : '';
-
-  const catCells = ordered.map(c => `
-    <button type="button" class="cat-cell ${formState.categoryId === c.id ? 'selected' : ''}" data-cat="${escapeHtml(c.id)}" aria-pressed="${formState.categoryId === c.id}"><span>${escapeHtml(c.name)}</span></button>`).join('');
-
-  const display = keypadExpr || '0';
-
-  openModal(`
-    <div class="modal-head">
-      <span class="modal-title">${formState.editId ? '编辑记录' : formState.reviewId ? '核对付款' : '记一笔'} <small>下滑入账</small></span>
-      <button id="discard" class="btn-mini">${formState.reviewId ? '忽略' : '丢弃'}</button>
-      <button class="modal-close" data-close aria-label="关闭">×</button>
-    </div>
-    ${formState.possibleDuplicate?'<b class="settings-note">疑似重复，请核对同日同额记录后再记账。</b>':''}
-    <div class="type-toggle" id="typeToggle">
-      <button class="expense ${formState.type === 'expense' ? 'active' : ''}" data-type="expense">支出</button>
-      <button class="income ${formState.type === 'income' ? 'active' : ''}" data-type="income">收入</button>
-    </div>
-    <div class="amount-display ${formState.type}">
-      <span class="cur">¥</span><span id="amountShow">${escapeHtml(display)}</span>
-    </div>
-    ${acctHtml}
-    <div class="form-group">
-      <div class="cat-grid ${formState.type}" id="catGrid">${catCells}</div>
-    </div>
-    ${entryExtras()}
-    <div class="row form-group">
-      <div>
-        <label class="form-label" for="dateInput">日期</label>
-        <input class="input" id="dateInput" type="date" value="${escapeHtml(formState.date)}" />
-      </div>
-      <div>
-        <label class="form-label" for="noteInput">备注</label>
-        <input class="input" id="noteInput" type="text" placeholder="选填" value="${escapeHtml(formState.note)}" maxlength="40" />
-      </div>
-    </div>
-    <div class="keypad" id="keypad">
-      <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button><button data-k="back" class="fn">⌫</button>
-      <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button><button data-k="+" class="fn">+</button>
-      <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button><button data-k="-" class="fn">−</button>
-      <button data-k=".">.</button><button data-k="0">0</button><button data-k="clear" class="fn">C</button><button data-k="save" class="save">保存</button>
-    </div>
-    ${formState.editId || formState.reviewId ? '' : `<div class="keypad-sub">
-      <button data-k="again" class="btn-again">保存并再记一笔</button>
-    </div>`}
-  `, 'addtx-sheet');
-
-  if (switching) modalRoot.querySelector('.addtx-sheet').style.animation = 'none';
-  bindEntryExtras();
-  const show=()=>{displayAmount();keepDraft();};
-  show();
-
-  document.getElementById('noteInput').addEventListener('input', e => { formState.note = e.target.value;keepDraft(); });
-  document.getElementById('dateInput').addEventListener('change', e => { formState.date = e.target.value;keepDraft(); });
-
-  const acctChips = document.getElementById('acctChips');
-  if (acctChips) {
-    const selected = acctChips.querySelector('.on');
-    if (selected) acctChips.scrollLeft = Math.max(0, selected.offsetLeft - acctChips.firstElementChild.offsetLeft);
-  }
-  if (acctChips) acctChips.addEventListener('click', e => {
-    const b = e.target.closest('[data-acct]');
-    if (!b) return;
-    formState.accountId = b.dataset.acct;
-    for (const chip of acctChips.children) {
-      chip.classList.toggle('on', chip === b);
-      chip.setAttribute('aria-pressed', String(chip === b));
-    }
-    keepDraft();
-  });
-
-  document.getElementById('typeToggle').addEventListener('click', e => {
-    const b = e.target.closest('[data-type]');
-    if (b && b.dataset.type !== formState.type) {
-      formState.type = b.dataset.type;
-      const defaults=lastEntry(formState.type);
-      formState.categoryId=defaults.categoryId;
-      if(!formState.editId && !formState.reviewId){
-        formState.accountId=defaults.accountId;
-        formState.channel=defaults.channel;
-      }
-      renderAddTxModal();
-    }
-  });
-  document.getElementById('catGrid').addEventListener('click', e => {
-    const c = e.target.closest('[data-cat]');
-    if (c) { formState.categoryId = c.dataset.cat; renderAddTxModal(); }
-  });
-  document.getElementById('keypad').addEventListener('click', e => {
-    const b = e.target.closest('[data-k]');
-    if (!b) return;
-    const k = b.dataset.k;
-    if (k === 'save') { saveTx('close'); return; }
-    if (k === 'back') { keypadExpr = keypadExpr.slice(0, -1); show(); return; }
-    if (k === 'clear') { keypadExpr = ''; show(); return; }
-    if (k === '+' || k === '-' || k === '.') {
-      // 避免开头运算符、重复小数
-      if (keypadExpr === '' && (k === '+' || k === '.')) return;
-      if(k==='.' && keypadExpr.split(/[+\-]/).pop().includes('.')) return;
-      if(/[.+\-]$/.test(keypadExpr))return;
-      keypadExpr += k; show(); return;
-    }
-    if (/\.\d\d$/.test(keypadExpr) || keypadExpr.length>=64) return;
-    keypadExpr=keypadExpr.replace(/(^|[+\-])0$/,'$1');
-    keypadExpr += k; show();
-  });
-  const againBtn = document.querySelector('.btn-again');
-  if (againBtn) againBtn.addEventListener('click', () => saveTx('again'));
 }
 
 /* ---------- 交易详情/编辑 ---------- */
@@ -3157,7 +3039,7 @@ async function init() {
 
   // Service Worker
   if (!Platform.native && !window.__MB_DEV && 'serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js?v=63').catch(err => console.warn('SW register failed',err));
+    navigator.serviceWorker.register('sw.js?v=64').catch(err => console.warn('SW register failed',err));
   }
   Platform.ready();
   Updates.init();

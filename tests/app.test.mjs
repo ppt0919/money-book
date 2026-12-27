@@ -7,7 +7,7 @@ import {fixture,ledgerId,old,origin,keys,stable,failNextWrite} from './browser.m
 test('输入半截、重开、失败回滚、回车重试、编辑与撤销',async t=>{
   const p=await fixture(t,old,'?action=entry');
   assert.deepEqual(await p.locator('#catGrid span:last-child').allTextContents().then(a=>a.filter(Boolean)),['餐饮','购物','其他']);
-  await p.click('[data-cat=shopping]');
+  await p.click('#entrySummary');await p.click('[data-cat=shopping]');
   await p.fill('#noteInput','测试');
   await keys(p,'13+');
   await p.reload();
@@ -40,9 +40,9 @@ test('空账本、分账草稿、丢弃、下滑、连续记账与长金额',asy
   await p.click('#addBtn');await keys(p,'8+5');
   await p.evaluate(async()=>{closeModal();db.ledgers.push({id:'b',name:'B'});db.currentLedger='b';await save();openAddTx();});
   assert.equal(await p.textContent('#amountShow'),'0');
-  await p.click('#discard');
+  await p.click('#draftActions');await p.click('#discard');
   await p.evaluate(async()=>{db.currentLedger=db.ledgers[0].id;await save();openAddTx();});
-  await p.click('[data-k=again]');
+  await p.click('#draftActions');await p.click('[data-k=again]');
   await p.waitForFunction(()=>!writing&&keypadExpr==='');
   await keys(p,'23');
   const head=await p.locator('.addtx-sheet .modal-head').boundingBox();
@@ -175,7 +175,7 @@ test('PWA 离线启动与本地图标',async t=>{
 test('安卓快捷入口和手动导入微信账单可用',async t=>{
   const p=await fixture(t,old,'',{},true);
   await p.evaluate(()=>{window.NativeBridge.takeAction=()=>'entry';window.onBookResume();});
-  await p.waitForSelector('.addtx-sheet');await p.click('#discard');
+  await p.waitForSelector('.addtx-sheet');await p.click('#draftActions');await p.click('#discard');
   await p.click('[data-tab=me]');await p.click('[data-me-nav=wxBill]');
   assert.ok(await p.isVisible('#wxBillBtn'));
 });
@@ -321,7 +321,7 @@ test('模拟更新插件跨页面激活，确认版本，启动失败退回后�
     return route.fulfill({json:[{tag_name:'web-'+next,assets:[{name:'web.zip'}],body:'moneybook-'+native+':'+raw}]});
   });
   await p.reload();await p.waitForSelector('#app[data-screen]');
-  await p.click('#addBtn');await keys(p,'28+');await p.fill('#noteInput','测试中的午饭');await p.click('.modal-close');
+  await p.click('#addBtn');await keys(p,'28+');await p.click('#entrySummary');await p.fill('#noteInput','测试中的午饭');await p.click('.modal-close');
   await p.evaluate(async()=>{
     localStorage.setItem('update.auto','on');localStorage.setItem('update.download','on');
     await Updates.check(true);

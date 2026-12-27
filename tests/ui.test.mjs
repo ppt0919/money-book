@@ -20,7 +20,7 @@ async function scenario(p) {
   });
 }
 
-test('原版首页、计划和记账页在窄屏、深色及桌面无横向溢出，保留小鳄有余名称',async t=>{
+test('紧凑首页、计划和记账页在窄屏、深色及桌面无横向溢出，保留小鳄有余名称',async t=>{
   const p=await fixture(t,null,'',{reducedMotion:'reduce',isMobile:true,hasTouch:true});
   await scenario(p);
   const inspect=async(name,width)=>{
@@ -47,9 +47,12 @@ test('原版首页、计划和记账页在窄屏、深色及桌面无横向溢�
     await inspect('stats',width);
     await p.evaluate(()=>{switchTab('home');openAddTx();});
     await inspect('entry',width);
+    await p.click('#entrySummary');
+    await inspect('options',width);
+    await p.click('#collapseEntry');
     await p.evaluate(()=>{keypadExpr='123456789012.55';displayAmount();});
     await inspect('long',width);
-    await p.evaluate(()=>{document.querySelector('#discard').click();});
+    await p.click('#draftActions');await p.click('#discard');
   }
 });
 
@@ -86,9 +89,168 @@ test('同日 145 笔分段加载，日小计、分类和账户全额统计，末
   await p.click('[data-tab=stats]');await p.click('[data-stat-cat=food]');
   assert.match(await p.textContent('.stat-cards'),/145\.00/);
   await all('#view');
-  await p.click('[data-tab=home]');await p.click('[data-flow=a]');
+  await p.click('[data-tab=home]');await p.click('#homeAccounts');await p.click('[data-flow=a]');
   assert.match(await p.textContent('.balance-summary'),/355\.00/);
   await all('.modal-sheet');
   await p.click('#accountRows [data-tx=t0]');
   assert.match(await p.textContent('#modalRoot'),/改过的午饭/);
+});
+
+test('首页按实际周期汇总，单行账单与账户折叠，快速记一笔后同步余额',async t=>{
+  const p=await fixture(t,null,'',{reducedMotion:'reduce',isMobile:true,hasTouch:true,
+    deviceScaleFactor:2,viewport:{width:390,height:844}});
+  await scenario(p);
+  await p.evaluate(async()=>{
+    const rows=[
+      [0,'food','饮料',3],[0,'food','早餐',7.5],
+      [-1,'food','晚餐',15],[-1,'shopping','洗衣液',18.9],[-1,'food','午餐',13],[-1,'other_e','打印费',3.5],
+      [-2,'food','晚餐',12],[-2,'food','早餐',7.5],[-3,'food','早餐',8]
+    ];
+    db.transactions=[db.transactions[0],...rows.map(([day,categoryId,note,amount],i)=>({
+      id:'tx'+i,ledgerId:db.currentLedger,accountId:'card',date:shiftDate(todayStr(),day),
+      type:'expense',channel:'wechat',createdAt:100-i,categoryId,note,amount
+    }))];
+    setLedgerPref('channel.expense','wechat');
+    await save();render();
+  });
+  const shot=async name=>{
+    if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/'+name+'.png'});
+  };
+  assert.equal(await p.textContent('.summary-label'),'今天还能花');
+  assert.match(await p.textContent('.summary-balance'),/51\.89/);
+  assert.match(await p.textContent('.summary-row'),/本期余额¥1,611\.60.*剩余天数26 天/s);
+  assert.equal(await p.textContent('.section-sub'),'本期 10 笔');
+  assert.equal(await p.getAttribute('#homeAccounts','aria-expanded'),'false');
+  assert.equal(await p.isVisible('#homeAccountList'),false);
+  assert.match(await p.textContent('#homeAccounts'),/1,911\.60/);
+  assert.equal(await p.locator('.rec-item .category-badge svg').count(),10);
+  assert.ok(await p.evaluate(()=>{
+    const bottom=document.querySelector('.tabbar').getBoundingClientRect().top;
+    return [...document.querySelectorAll('.rec-item')].filter(r=>r.getBoundingClientRect().bottom<=bottom).length>=7;
+  }));
+  await shot('home');
+  await p.click('#homeAccounts');
+  assert.equal(await p.getAttribute('#homeAccounts','aria-expanded'),'true');
+  assert.match(await p.innerText('[data-flow=card]'),/1,611\.60/);
+  await shot('accounts');
+  await p.click('#homeAccounts');
+  await p.click('#addBtn');
+  const keyboard=p.locator('#keypad');
+  assert.equal(await p.isVisible('#entryOptions'),false);
+  assert.match(await p.innerText('#entrySummary'),/支出.*餐饮.*生活费卡.*微信/s);
+  assert.ok((await p.locator('.addtx-sheet').boundingBox()).height<400);
+  await p.click('[data-k="1"]');await p.click('[data-k="2"]');
+  await shot('quick');
+  const pos=await keyboard.boundingBox();
+  await p.click('#entrySummary');
+  await shot('details');
+  assert.deepEqual(await keyboard.boundingBox(),pos);
+  await p.click('#collapseEntry');
+  await p.click('[data-k=save]');
+  await p.waitForFunction(()=>!writing&&!isEntering());
+  assert.match(await p.textContent('.summary-balance'),/39\.89/);
+  assert.match(await p.textContent('#homeAccounts'),/1,899\.60/);
+  assert.equal(await p.textContent('.section-sub'),'本期 11 笔');
+  assert.equal(await p.isVisible('#homeAccountList'),false);
+});
+
+test('展开改账户和渠道、补记日期与备注，恢复后按摘要只保存一次',async t=>{
+  const p=await fixture(t,null,'',{reducedMotion:'reduce',viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+  await scenario(p);
+  const date=await p.evaluate(()=>shiftDate(todayStr(),-1));
+  await p.click('#addBtn');
+  await p.click('#entrySummary');
+  await p.click('[data-cat=shopping]');
+  await p.click('[data-acct=bank]');
+  await p.click('[data-channel=alipay]');
+  assert.equal(await p.getAttribute('[data-channel=alipay]','aria-pressed'),'true');
+  await p.selectOption('#channelPick','campus');
+  await p.fill('#dateInput',date);
+  await p.fill('#noteInput','生活用品');
+  await p.click('#collapseEntry');
+  await p.click('[data-k="6"]');await p.click('[data-k="8"]');
+  await p.click('.addtx-sheet .modal-close');
+  await p.reload();await p.waitForSelector('#app[data-screen]');
+  await p.click('#addBtn');
+  assert.equal(await p.textContent('#draftHint'),'已恢复草稿');
+  assert.match(await p.innerText('#entrySummary'),/购物.*存款账户.*校园卡/s);
+  assert.ok((await p.innerText('#entrySummary')).includes(date));
+  assert.equal(await p.textContent('#amountShow'),'68');
+  await p.click('#entrySummary');
+  assert.equal(await p.inputValue('#noteInput'),'生活用品');
+  assert.equal(await p.inputValue('#dateInput'),date);
+  assert.equal(await p.getAttribute('[data-acct=bank]','aria-pressed'),'true');
+  await p.click('#collapseEntry');
+  await p.click('[data-k=save]');await p.waitForFunction(()=>!writing&&!isEntering());
+  assert.deepEqual(await p.evaluate(()=>{
+    const last=db.transactions.at(-1);
+    return [db.transactions.length,last.date,last.note,last.channel,last.categoryId,last.amount,accountBalance('bank')];
+  }),[4,date,'生活用品','campus','shopping',68,232]);
+  await p.click('#addBtn');
+  assert.match(await p.innerText('#entrySummary'),/购物.*存款账户.*校园卡/s);
+  assert.equal(await p.inputValue('#dateInput'),await p.evaluate(()=>todayStr()));
+  assert.equal(await p.inputValue('#noteInput'),'');
+  await p.click('#entrySummary');
+  await p.click('[data-type=income]');
+  await p.click('[data-cat=gift_in]');
+  await p.click('[data-acct=card]');
+  await p.click('[data-channel=wechat]');
+  await p.click('#collapseEntry');
+  assert.match(await p.innerText('#entrySummary'),/收入.*红包.*生活费卡.*微信/s);
+  await p.click('[data-k="9"]');await p.click('[data-k=save]');
+  await p.waitForFunction(()=>!writing&&!isEntering());
+  assert.equal(await p.evaluate(()=>db.transactions.at(-1).type),'income');
+});
+
+test('长金额与长账户名在窄屏上可核对，展开键盘仍可保存',async t=>{
+  const p=await fixture(t,null,'',{reducedMotion:'reduce',viewport:{width:320,height:568},isMobile:true,hasTouch:true});
+  await scenario(p);
+  await p.evaluate(()=>{
+    setThemePref('dark');
+    db.accounts[0].name='用来日常消费的一张非常长的银行卡名称';
+    render();openAddTx();
+  });
+  for(const amount of ['12','1234','12345','12345678','123456789012.55','125+13.51+2000+80.97+90+15.55']){
+    const sizes=await p.evaluate(amount=>{
+      keypadExpr=amount;displayAmount();
+      const n=document.getElementById('amountShow');
+      const sheet=document.querySelector('.addtx-sheet');
+      return [n.scrollWidth-n.clientWidth,sheet.scrollWidth-sheet.clientWidth,
+        n.getBoundingClientRect().right<=sheet.querySelector('.modal-close').getBoundingClientRect().left ||
+        n.getBoundingClientRect().top>=sheet.querySelector('.modal-close').getBoundingClientRect().bottom];
+    },amount);
+    assert.deepEqual(sizes,[0,0,true],amount);
+  }
+  assert.ok((await p.innerText('#entrySummary')).includes('非常长的银行卡名称'));
+  await p.click('#entrySummary');
+  await p.click('[data-k=clear]');
+  await p.click('[data-k="9"]');
+  assert.ok(await p.evaluate(()=>document.querySelector('[data-k=save]').getBoundingClientRect().bottom<=innerHeight));
+  await p.click('[data-k=save]');await p.waitForFunction(()=>!writing&&!isEntering());
+  assert.equal(await p.evaluate(()=>db.transactions.at(-1).amount),9);
+});
+
+test('连记时草稿菜单与撤销可同时使用，撤销后继续保存当前输入',async t=>{
+  const p=await fixture(t,null,'',{reducedMotion:'reduce',isMobile:true,hasTouch:true,viewport:{width:320,height:568}});
+  await p.click('#addBtn');
+  for(const d of ['3','4']){
+    await p.click('[data-k="'+d+'"]');
+    await p.click('#draftActions');
+    await p.click('[data-k=again]');
+    await p.waitForFunction(()=>!writing && keypadExpr==='');
+    assert.ok(await p.isVisible('#draftActions'));
+    assert.ok(await p.isVisible('#undoTx'));
+  }
+  await p.click('[data-k="8"]');
+  await p.click('#entrySummary');
+  await p.click('[data-cat=shopping]');
+  await p.fill('#noteInput','本子');
+  await p.click('#undoTx');
+  await p.waitForFunction(()=>!writing && db.transactions.length===1);
+  assert.equal(await p.textContent('#amountShow'),'8');
+  assert.equal(await p.inputValue('#noteInput'),'本子');
+  assert.equal(await p.getAttribute('[data-cat=shopping]','aria-pressed'),'true');
+  await p.click('[data-k=save]');
+  await p.waitForFunction(()=>!writing&&!isEntering());
+  assert.deepEqual(await p.evaluate(()=>db.transactions.map(t=>[t.amount,t.note])),[[3,''],[8,'本子']]);
 });

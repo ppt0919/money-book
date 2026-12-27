@@ -115,8 +115,10 @@ test('目标存取及转账同时写入，失败重试、撤销单笔和删除�
   await p.evaluate(()=>{const b=document.querySelector('#saveGoalMove');b.click();b.click();});
   await modalClosed(p);
   assert.deepEqual(await balances(p),[3645,450,4095,3,2,300]);
-  await tab(p,'home');
   assert.match(await p.textContent('#view'),/本期实际净存 ¥300/);
+  await tab(p,'home');
+  assert.doesNotMatch(await p.textContent('#view'),/本期实际净存|预留 ¥/);
+  await p.click('#homeAccounts');
   await p.click('[data-flow=cash]');
   assert.match(await p.textContent('#modalRoot'),/转出 · 到零钱/);
   await p.click('#modalRoot [data-close]');
@@ -145,7 +147,7 @@ test('微信用银行账户支付只扣一次，按账本记住分类和账户�
   seed.accounts[0].type='bank';
   seed.accounts.reverse();
   const p=await fixture(t,seed);
-  await p.click('#addBtn');await p.click('[data-cat=shopping]');
+  await p.click('#addBtn');await p.click('#entrySummary');await p.click('[data-cat=shopping]');
   await p.click('[data-acct=cash]');
   await p.selectOption('#channelPick','wechat');
   await keys(p,'16.20');await p.click('[data-k=save]');await stable(p);
@@ -154,10 +156,10 @@ test('微信用银行账户支付只扣一次，按账本记住分类和账户�
   await p.click('#addBtn');
   assert.deepEqual(await p.evaluate(()=>[formState.categoryId,formState.accountId,formState.channel,formState.date===todayStr(),keypadExpr]),
     ['shopping','cash','wechat',true,'']);
-  await p.click('[data-cat=food]');await p.click('#discard');
+  await p.click('#entrySummary');await p.click('[data-cat=food]');await p.click('#draftActions');await p.click('#discard');
   await p.click('#addBtn');
   assert.equal(await p.getAttribute('[data-cat=shopping]','aria-pressed'),'true');
-  await p.click('#discard');
+  await p.click('#draftActions');await p.click('#discard');
   await tab(p,'stats');await p.click('[data-stat-cat=shopping]');
   assert.match(await p.textContent('.stat-detail'),/银行卡/);
   await p.click('.stat-detail [data-tx]');await p.click('#editTxBtn');
@@ -178,7 +180,7 @@ test('停用账户保留原账和旧账编辑入口，新记账隐藏，重新�
   const seed=structuredClone(old);
   seed.accounts.push({id:'unused',name:'未使用',init:0,ledgerId,type:'other'});
   const p=await fixture(t,seed);
-  await p.click('[data-goto-accounts]');
+  await p.click('#homeAccounts');await p.click('[data-goto-accounts]');
   assert.equal(await p.locator('[data-acct-del=cash]').count(),0);
   await p.click('[data-acct-toggle=cash]');await p.click('#__confirmOk');await modalClosed(p);
   assert.deepEqual(await balances(p),[1945,150,2095,2,1,null]);
@@ -187,7 +189,7 @@ test('停用账户保留原账和旧账编辑入口，新记账隐藏，重新�
   await p.click('#addBtn');
   assert.equal(await p.locator('[data-acct=cash]').count(),0);
   assert.equal(await p.evaluate(()=>formState.accountId),'wx');
-  await p.click('#discard');
+  await p.click('#draftActions');await p.click('#discard');
   await p.click('[data-flow=cash]');await p.click('#modalRoot [data-tx=t]');await p.click('#editTxBtn');
   assert.equal(await p.evaluate(()=>formState.accountId),'cash');
   await p.fill('#noteInput','地铁');await p.click('[data-k=save]');await stable(p);

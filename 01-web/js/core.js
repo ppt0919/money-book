@@ -149,6 +149,32 @@ function mountRows(scroller, container, rows, format, startCount = 60) {
   append(startCount);
 }
 
+// Shared inline icons use only local, fixed paths, including when offline.
+const ledgerIcons = {
+  wallet:'M20 8H5a2 2 0 1 1 0-4h12v4M3 6v12a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1M21 12h-5a2 2 0 0 0 0 4h5m-4-2h.1',
+  up:'M6.5 14.5 12 9l5.5 5.5',
+  down:'M6.5 9.5 12 15l5.5-5.5',
+  next:'M9 5.5 15.5 12 9 18.5',
+  card:'M2.5 7a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2ZM3 10h18m-14 5h3',
+  food:'M3 3v6a3.5 3.5 0 0 0 7 0V3M6.5 3v18M19 21V3c-3 1.5-4.7 5.3-4.7 10H19',
+  bag:'M4.5 7H19.5L21 20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1L4.5 7ZM9 10V6a3 3 0 0 1 6 0v4',
+  more:'M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3ZM7.6 12h.1M12 12h.1M16.4 12h.1',
+  back:'M3 12l6-7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9ZM12 9l6 6m0-6-6 6',
+  plus:'M4 12h16m-8-8v16',
+  minus:'M4 12h16',
+  note:'m15 5 4 4M4 20l5-1L21 7a1.5 1.5 0 0 0 0-2l-2-2a1.5 1.5 0 0 0-2 0L5 15Z',
+  plan:'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18M8 3v4m8-4v4M7.5 14h.1m4.4 0h.1m4.4 0h.1m-9 3h.1m4.4 0h.1',
+  close:'M6 6l12 12M6 18 18 6',
+  income:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4'
+};
+function ledgerIcon(name, size=18) {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ledgerIcons[name]}"/></svg>`;
+}
+function categoryBadge(type, id) {
+  const shape = type==='income' ? 'income' : id==='food' ? 'food' : id==='shopping' ? 'bag' : 'more';
+  return `<span class="category-badge badge-${shape}">${ledgerIcon(shape)}</span>`;
+}
+
 function homeRow(t, index, rows) {
   let group = '';
   if (!index || t.date !== rows[index-1].date) {
@@ -158,18 +184,22 @@ function homeRow(t, index, rows) {
       else expense += rows[i].amount;
     }
     const totals = [];
-    if (expense > 0) totals.push('支 ' + fmtMoney(expense));
-    if (income > 0) totals.push('收 ' + fmtMoney(income));
-    group = `<div class="rec-group-date"><span>${escapeHtml(humanDate(t.date))}</span><span>${totals.join('  ')}</span></div>`;
+    if (expense > 0) totals.push('支出 ¥' + fmtMoney(expense));
+    if (income > 0) totals.push('收入 ¥' + fmtMoney(income));
+    const relative = humanDate(t.date);
+    const prefix = relative==='今天' || relative==='昨天' ? relative+'　' : '';
+    const date = (t.date.slice(0,4)===todayStr().slice(0,4) ? '' : t.date.slice(0,4)+'年')
+      + Number(t.date.slice(5,7))+'月'+Number(t.date.slice(8,10))+'日';
+    group = `<div class="rec-group-date"><span>${escapeHtml(prefix+date)}</span><span>${totals.join(' · ')}</span></div>`;
   }
   const cat = getCat(t.type, t.categoryId);
   const detail = [t.note, t.accountId && accountLabel(t.accountId)].filter(Boolean).join(' · ');
   return group + `<button type="button" class="rec-item" data-tx="${escapeHtml(t.id)}">
-    <span class="rec-icon">${catDot(cat,14)}</span>
+    ${categoryBadge(t.type,cat.id)}
     <span class="rec-main">
       <span class="rec-cat">${escapeHtml(cat.name)}</span>
       ${detail ? `<span class="rec-note">${escapeHtml(detail)}</span>` : ''}
     </span>
-    <span class="rec-amount ${t.type === 'income' ? 'income' : 'expense'}">${t.type === 'income' ? '+' : '-'}${fmtMoney(t.amount)}</span>
+    <span class="rec-amount ${t.type === 'income' ? 'income' : 'expense'}">${t.type === 'income' ? '+' : '−'}${fmtMoney(t.amount)}</span>
   </button>`;
 }

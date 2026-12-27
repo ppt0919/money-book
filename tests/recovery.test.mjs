@@ -104,7 +104,7 @@ test('关闭页面前最后一笔跨午夜补存，错过后台日期不伪造�
 
 test('浏览器渲染进程中断能续写，提交后遗留的草稿令牌不会重复入账',async t=>{
   const p=await fixture(t,old);
-  await p.click('#addBtn');await keys(p,'13.5');await p.fill('#noteInput','午饭');
+  await p.click('#addBtn');await keys(p,'13.5');await p.click('#entrySummary');await p.fill('#noteInput','午饭');
   const draft=await p.evaluate(()=>localStorage.getItem(entryKey));
   const session=await p.context().newCDPSession(p);
   const crashed=p.waitForEvent('crash');
