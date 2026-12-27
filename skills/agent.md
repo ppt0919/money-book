@@ -42,6 +42,11 @@ updated: 2026-12-27
 
 **Android v0.05**，正式包名 `com.kern.moneybook`，`versionCode 10`。工作区采用 Capacitor Android、iOS 和 Web/PWA 共享 `01-web/`。移动端接入 SQLite，Web 使用 IndexedDB。旧数据只读迁移，保留原副本。可选的在线 AI 会向 DeepSeek 发送用户提交的内容。备份、更新和诊断不得上传账本或密钥。
 
+> [!success] 2026-12-27 · Android v0.05 已发布 [资源 5（web-5）](https://github.com/ppt0919/money-book/releases/tag/web-5)
+> [源码提交 1999d5a](https://github.com/ppt0919/money-book/commit/1999d5a5ce5656071be03957c84000260057889a) · [[compete#更新体验]]。前端缓存 `69`，原生构建号 10、内置资源 0、数据库版本 2 均不变。资源 5 包含资源 4，可从 v0.05 原包或资源 4 直接更新。
+> 「我的 → 检查更新 → 立即检查」下载后完全退出再重开。新版默认在 Wi-Fi 下开始自动下载小更新，保留用户偏好，展示文件大小、下载进度与重试入口。新版通用 APK 经本地备份后通过浏览器下载。桌面小组件和原生安装流程仍在 [[live|待办]]。
+> 发布前 48 项测试通过，浏览器模拟主接口、备用清单、升级和冷启动。真机验收见 [[live#待验收]]。
+
 > [!success] 2026-12-27 · Android v0.05 已发布 [资源 4（web-4）](https://github.com/ppt0919/money-book/releases/tag/web-4)
 > [源码提交 191a506](https://github.com/ppt0919/money-book/commit/191a506bf0d166ccb578ef0a571d21d4d5ca26b5) · [[compete#轻柔动效]]。页面切换、账户开合、统计图表、记账面板和保存反馈接入轻柔动效，遵循系统减少动态效果设置。前端缓存 `68`，原生构建号 10、数据库版本 2 不变。
 > 已装 v0.05 时，进入「我的 → 检查更新 → 立即检查」，下载并完全退出后重开。发布前验证见 [[compete#轻柔动效]]，手机体验见 [[live#待验收]]。
